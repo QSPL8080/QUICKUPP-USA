@@ -198,8 +198,11 @@ function AssigneeSelect({
   onChange: (v: string) => void;
 }) {
   const known = value ? team.some((t) => t.id === value) : false;
-  const bdms = team.filter((t) => t.role === "bdm");
-  const bdes = team.filter((t) => t.role === "bde");
+  // Sort assignees: BDMs first, then BDEs, alphabetically by name
+  const sorted = [...team].sort((a, b) => {
+    if (a.role !== b.role) return a.role === "bdm" ? -1 : 1;
+    return a.name.localeCompare(b.name);
+  });
   return (
     <select
       className={input ? "crm-input crm-select" : "crm-mgmt-select"}
@@ -210,24 +213,11 @@ function AssigneeSelect({
       aria-label={aria}
     >
       <option value="">Not assigned</option>
-      {bdms.length > 0 && (
-        <optgroup label="BDM">
-          {bdms.map((t) => (
-            <option key={t.id} value={String(t.id)}>
-              {label(t)}
-            </option>
-          ))}
-        </optgroup>
-      )}
-      {bdes.length > 0 && (
-        <optgroup label="BDE">
-          {bdes.map((t) => (
-            <option key={t.id} value={String(t.id)}>
-              {label(t)}
-            </option>
-          ))}
-        </optgroup>
-      )}
+      {sorted.map((t) => (
+        <option key={t.id} value={String(t.id)}>
+          {label(t)}
+        </option>
+      ))}
       {/* someone no longer on the list (an old name, or an account switched off) */}
       {value && !known && <option value={String(value)}>{legacyName || "Former team member"}</option>}
       {!value && legacyName && (
