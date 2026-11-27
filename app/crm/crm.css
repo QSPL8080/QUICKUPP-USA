@@ -4889,12 +4889,101 @@ a.crm-dash-legend-row:hover {
 }
 .crm-side-toggle:hover { background: #f8fafc; color: #0f172a; }
 
+/* the menu scrolls, but without a visible scrollbar */
+.crm-side {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.crm-side::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+.crm-side-brand .crm-side-mark,
+.crm-nav-link .crm-rail-ico {
+  display: none;
+}
+
+/* folded menu (laptops and desktops): a narrow column of icons, names on hover */
 @media (min-width: 901px) {
   .crm-root.crm-side-closed:not(.crm-login) {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: 76px minmax(0, 1fr);
     background: var(--crm-bg);
   }
-  .crm-root.crm-side-closed .crm-side { display: none; }
+  .crm-root.crm-side-closed .crm-side {
+    padding: 16px 10px;
+    align-items: stretch;
+  }
+  .crm-root.crm-side-closed .crm-side-brand {
+    flex-direction: column;
+    gap: 12px;
+    padding: 2px 0 14px;
+    justify-content: center;
+  }
+  .crm-root.crm-side-closed .crm-side-logo { display: none; }
+  .crm-root.crm-side-closed .crm-side-brand .crm-side-mark {
+    display: block;
+    width: 36px;
+    height: 36px;
+    object-fit: contain;
+  }
+  .crm-root.crm-side-closed .crm-side-hide {
+    position: static;
+    transform: rotate(180deg);
+  }
+  .crm-root.crm-side-closed .crm-nav { gap: 4px; }
+  .crm-root.crm-side-closed .crm-nav-link {
+    position: relative;
+    justify-content: center;
+    gap: 0;
+    padding: 11px 0;
+  }
+  .crm-root.crm-side-closed .crm-nav-link > span:not(.crm-nav-badge):not(.crm-rail-ico) { display: none; }
+  .crm-root.crm-side-closed .crm-nav-link svg { flex: none; }
+  .crm-root.crm-side-closed .crm-nav-badge {
+    position: absolute;
+    top: 3px;
+    right: 3px;
+    min-width: 16px;
+    padding: 0 4px;
+    font-size: 10px;
+    line-height: 16px;
+    margin: 0;
+  }
+  /* sub-menus: their links show as icons in the same column */
+  .crm-root.crm-side-closed button.crm-nav-toggle { display: none; }
+  .crm-root.crm-side-closed .crm-nav-collapse[hidden],
+  .crm-root.crm-side-closed .crm-nav-sub {
+    display: flex !important;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    animation: none;
+  }
+  .crm-root.crm-side-closed .crm-nav-sublink { padding: 11px 0; font-size: 14px; }
+  .crm-root.crm-side-closed .crm-nav-dot { display: none; }
+  .crm-root.crm-side-closed .crm-nav-link .crm-rail-ico { display: inline-flex; }
+  .crm-root.crm-side-closed .crm-nav-group {
+    justify-content: center;
+    margin: 6px 8px 2px !important;
+    padding: 0;
+    height: 1px;
+    overflow: hidden;
+    background: rgba(255, 255, 255, 0.1);
+  }
+  .crm-root.crm-side-closed .crm-nav-group > * { display: none; }
+  .crm-root.crm-side-closed .crm-side-foot { align-items: center; }
+  .crm-root.crm-side-closed .crm-side-foot .crm-nav-link { width: 100%; }
+  .crm-root.crm-side-closed .crm-user {
+    flex-direction: column;
+    gap: 8px;
+    padding: 8px 0;
+    width: 100%;
+  }
+  .crm-root.crm-side-closed .crm-user-link { justify-content: center; }
+  .crm-root.crm-side-closed .crm-user-text { display: none; }
 }
 
 /* phones and tablets: the menu button is in the dark top bar; the open menu covers everything, the CRM bar included */

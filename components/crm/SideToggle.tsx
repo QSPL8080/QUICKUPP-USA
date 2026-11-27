@@ -3,8 +3,8 @@
 import { useEffect, useState } from "react";
 
 /*
- * Laptops and desktops: hides or shows the left menu, so lists get the whole
- * width. Each team member's choice is kept separately (cookie crm_side_u<id>),
+ * Laptops and desktops: folds the left menu down to icons, or opens it fully,
+ * so lists get more width. Each team member's choice is kept separately (cookie crm_side_u<id>),
  * so the next page — and the next visit — opens the way they left it.
  * Phones and tablets use the menu button in the top bar instead.
  */
@@ -41,20 +41,28 @@ export default function SideToggle({ userId, initialClosed }: { userId: number; 
       type="button"
       className={`crm-side-toggle${closed ? " is-closed" : ""}`}
       onClick={() => setSideClosed(userId, !closed)}
-      aria-label={closed ? "Show the menu" : "Hide the menu"}
-      title={closed ? "Show the menu" : "Hide the menu"}
+      aria-label={closed ? "Open the full menu" : "Fold the menu to icons"}
+      title={closed ? "Open the full menu" : "Fold the menu to icons"}
       aria-expanded={!closed}
     >
       <PanelIcon closed={closed} />
-      {closed && <span className="crm-side-toggle-text">Menu</span>}
     </button>
   );
 }
 
-/** The button inside the menu itself (top right): hides it */
+/**
+ * The button inside the menu itself (top right). With the full menu it folds the
+ * menu down to icons; with the icon menu it opens the full menu again.
+ */
 export function SideHide({ userId }: { userId: number }) {
   return (
-    <button type="button" className="crm-side-hide" onClick={() => setSideClosed(userId, true)} aria-label="Hide the menu" title="Hide the menu">
+    <button
+      type="button"
+      className="crm-side-hide"
+      onClick={() => setSideClosed(userId, !document.querySelector(".crm-root")?.classList.contains("crm-side-closed"))}
+      aria-label="Fold or open the menu"
+      title="Fold or open the menu"
+    >
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
         <path d="M11 17l-5-5 5-5M18 17l-5-5 5-5" />
       </svg>

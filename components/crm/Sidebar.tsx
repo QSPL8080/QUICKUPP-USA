@@ -29,7 +29,16 @@ const I = {
   audit: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
   perms: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
   accounting: "M4 2h16v20l-3-2-3 2-2-2-2 2-3-2-3 2zM8 7h8M8 11h8M8 15h5",
+  pdash: "M21.21 15.89A10 10 0 1 1 8 2.83M22 12A10 10 0 0 0 12 2v10z",
+  applicants: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M9 15h6M9 18h4M12 12a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3z",
 };
+
+/** Shown instead of the dot on a sub-link when the menu is folded to icons */
+const RailIcon = ({ d }: { d: string }) => (
+  <span className="crm-rail-ico" aria-hidden="true">
+    <Icon d={d} />
+  </span>
+);
 
 const Icon = ({ d }: { d: string }) => (
   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -81,19 +90,20 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
 
       <aside className={`crm-side${open ? " is-open" : ""}`}>
         <div className="crm-side-brand">
-          <img src="/images/quickupp-logo-white.png" alt="Quickupp Softech" />
+          <img src="/images/quickupp-logo-white.png" alt="Quickupp Softech" className="crm-side-logo" />
+          <img src="/icon.png" alt="" aria-hidden="true" className="crm-side-mark" />
           <SideHide userId={user.id} />
         </div>
 
         <nav className="crm-nav" aria-label="CRM" onClick={() => setOpen(false)}>
           {can("dashboard") && (
-            <Link href="/crm" className={`crm-nav-link${on("/crm") ? " is-on" : ""}`}>
+            <Link href="/crm" className={`crm-nav-link${on("/crm") ? " is-on" : ""}`} title="Dashboard">
               <Icon d={I.dashboard} />
               <span>Dashboard</span>
             </Link>
           )}
           {can("leads") && (
-            <Link href="/crm/enquiries" className={`crm-nav-link${on("/crm/enquiries") ? " is-on" : ""}`}>
+            <Link href="/crm/enquiries" className={`crm-nav-link${on("/crm/enquiries") ? " is-on" : ""}`} title={user.role === "bdm" || user.role === "bde" ? "My Enquiries" : "All Enquiries"}>
               <Icon d={I.contact} />
               <span>{user.role === "bdm" || user.role === "bde" ? "My Enquiries" : "All Enquiries"}</span>
               {badge("leads")}
@@ -101,7 +111,7 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
           )}
 
           {can("followups") && (
-            <Link href="/crm/follow-ups" className={`crm-nav-link${on("/crm/follow-ups") ? " is-on" : ""}`}>
+            <Link href="/crm/follow-ups" className={`crm-nav-link${on("/crm/follow-ups") ? " is-on" : ""}`} title={user.role === "bdm" || user.role === "bde" ? "My Follow-ups" : "Follow-ups"}>
               <Icon d={I.followups} />
               <span>{user.role === "bdm" || user.role === "bde" ? "My Follow-ups" : "Follow-ups"}</span>
               {badge("followups")}
@@ -109,14 +119,14 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
           )}
 
           {can("meetings") && (
-            <Link href="/crm/meetings" className={`crm-nav-link${on("/crm/meetings") ? " is-on" : ""}`}>
+            <Link href="/crm/meetings" className={`crm-nav-link${on("/crm/meetings") ? " is-on" : ""}`} title="Calendly Meetings">
               <Icon d={I.meetings} />
               <span>Calendly Meetings</span>
             </Link>
           )}
 
           {can("quotations") && (
-            <Link href="/crm/quotations" className={`crm-nav-link${on("/crm/quotations") ? " is-on" : ""}`}>
+            <Link href="/crm/quotations" className={`crm-nav-link${on("/crm/quotations") ? " is-on" : ""}`} title="Quotations">
               <Icon d={I.quotes} />
               <span>Quotations</span>
             </Link>
@@ -133,6 +143,7 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
                 }}
                 aria-expanded={payOpen}
                 aria-controls="crm-nav-payments"
+                title="Payments"
               >
                 <Icon d={I.payments} />
                 <span>Payments</span>
@@ -141,12 +152,14 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
                 </span>
               </button>
               <div id="crm-nav-payments" className={`crm-nav-sub crm-nav-collapse${payOpen ? " is-open" : ""}`} hidden={!payOpen}>
-                <Link href="/crm/payments/dashboard" className={`crm-nav-link crm-nav-sublink${payDash ? " is-on" : ""}`}>
+                <Link href="/crm/payments/dashboard" className={`crm-nav-link crm-nav-sublink${payDash ? " is-on" : ""}`} title="Payments Dashboard">
                   <span className="crm-nav-dot" aria-hidden="true" />
+                  <RailIcon d={I.pdash} />
                   <span>Payments Dashboard</span>
                 </Link>
-                <Link href="/crm/payments" className={`crm-nav-link crm-nav-sublink${payOn && !payDash ? " is-on" : ""}`}>
+                <Link href="/crm/payments" className={`crm-nav-link crm-nav-sublink${payOn && !payDash ? " is-on" : ""}`} title="All Payments">
                   <span className="crm-nav-dot" aria-hidden="true" />
+                  <RailIcon d={I.payments} />
                   <span>All Payments</span>
                 </Link>
               </div>
@@ -154,28 +167,28 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
           )}
 
           {can("accounting") && (
-            <Link href="/crm/accounting" className={`crm-nav-link${on("/crm/accounting") ? " is-on" : ""}`}>
+            <Link href="/crm/accounting" className={`crm-nav-link${on("/crm/accounting") ? " is-on" : ""}`} title="Accounting">
               <Icon d={I.accounting} />
               <span>Accounting</span>
             </Link>
           )}
 
           {can("clients") && (
-            <Link href="/crm/clients" className={`crm-nav-link${on("/crm/clients") ? " is-on" : ""}`}>
+            <Link href="/crm/clients" className={`crm-nav-link${on("/crm/clients") ? " is-on" : ""}`} title="Clients">
               <Icon d={I.clients} />
               <span>Clients</span>
             </Link>
           )}
 
           {can("reports") && (
-            <Link href="/crm/reports" className={`crm-nav-link${on("/crm/reports") ? " is-on" : ""}`}>
+            <Link href="/crm/reports" className={`crm-nav-link${on("/crm/reports") ? " is-on" : ""}`} title="Reports">
               <Icon d={I.reports} />
               <span>Reports</span>
             </Link>
           )}
 
           {can("blogs") && (
-            <Link href="/crm/blogs" className={`crm-nav-link${on("/crm/blogs") ? " is-on" : ""}`}>
+            <Link href="/crm/blogs" className={`crm-nav-link${on("/crm/blogs") ? " is-on" : ""}`} title="Blogs (Website)">
               <Icon d={I.blogs} />
               <span>Blogs (Website)</span>
             </Link>
@@ -189,14 +202,16 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
               </p>
               <div className="crm-nav-sub">
                 {can("jobs") && (
-                  <Link href="/crm/jobs" className={`crm-nav-link crm-nav-sublink${on("/crm/jobs") ? " is-on" : ""}`}>
+                  <Link href="/crm/jobs" className={`crm-nav-link crm-nav-sublink${on("/crm/jobs") ? " is-on" : ""}`} title="Job Openings (Website)">
                     <span className="crm-nav-dot" aria-hidden="true" />
+                    <RailIcon d={I.jobs} />
                     <span>Job Openings (Website)</span>
                   </Link>
                 )}
                 {can("applications") && !seo && (
-                  <Link href="/crm/applications" className={`crm-nav-link crm-nav-sublink${on("/crm/applications") ? " is-on" : ""}`}>
+                  <Link href="/crm/applications" className={`crm-nav-link crm-nav-sublink${on("/crm/applications") ? " is-on" : ""}`} title="Job Applications">
                     <span className="crm-nav-dot" aria-hidden="true" />
+                    <RailIcon d={I.applicants} />
                     <span>Job Applications</span>
                     {badge("applications")}
                   </Link>
@@ -206,28 +221,28 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
           )}
 
           {can("users") && (
-            <Link href="/crm/users" className={`crm-nav-link${on("/crm/users") ? " is-on" : ""}`}>
+            <Link href="/crm/users" className={`crm-nav-link${on("/crm/users") ? " is-on" : ""}`} title="Team & Users">
               <Icon d={I.users} />
               <span>Team &amp; Users</span>
             </Link>
           )}
 
           {can("permissions") && (
-            <Link href="/crm/permissions" className={`crm-nav-link${on("/crm/permissions") ? " is-on" : ""}`}>
+            <Link href="/crm/permissions" className={`crm-nav-link${on("/crm/permissions") ? " is-on" : ""}`} title="Permissions">
               <Icon d={I.perms} />
               <span>Permissions</span>
             </Link>
           )}
 
           {can("audit") && (
-            <Link href="/crm/audit" className={`crm-nav-link${on("/crm/audit") ? " is-on" : ""}`}>
+            <Link href="/crm/audit" className={`crm-nav-link${on("/crm/audit") ? " is-on" : ""}`} title="Audit Log">
               <Icon d={I.audit} />
               <span>Audit Log</span>
             </Link>
           )}
 
           {can("trash") && (
-            <Link href="/crm/bin" className={`crm-nav-link${on("/crm/bin") ? " is-on" : ""}`}>
+            <Link href="/crm/bin" className={`crm-nav-link${on("/crm/bin") ? " is-on" : ""}`} title="Bin">
               <Icon d={I.trash} />
               <span>Bin</span>
               {badge("trash")}
@@ -236,12 +251,12 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
         </nav>
 
         <div className="crm-side-foot">
-          <a href="/" className="crm-nav-link crm-nav-site" target="_blank" rel="noreferrer">
+          <a href="/" className="crm-nav-link crm-nav-site" target="_blank" rel="noreferrer" title="View website">
             <Icon d={I.site} />
             <span>View website</span>
           </a>
           <div className={`crm-user${on("/crm/profile") ? " is-on" : ""}`}>
-            <Link href="/crm/profile" className="crm-user-link" onClick={() => setOpen(false)} title="My profile">
+            <Link href="/crm/profile" className="crm-user-link" onClick={() => setOpen(false)} title={`${user.name} · My profile`}>
               <span className="crm-avatar" aria-hidden="true">{user.name.slice(0, 1).toUpperCase()}</span>
               <span className="crm-user-text">
                 <span className="crm-user-name">{user.name}</span>
