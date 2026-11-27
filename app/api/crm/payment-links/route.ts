@@ -10,6 +10,7 @@ import { actorOf, logMany, money, type ActivityInput } from "@/lib/crm/activity"
 import { entityOf, leadEcho, logPaymentChanges, paymentSnapshot, type PaymentTable } from "@/lib/crm/paymentActivity";
 import type { RowDataPacket } from "mysql2/promise";
 import { errMessage } from "@/lib/err";
+import { notifyPaymentLinkCreated } from "@/lib/crm/teamEmails";
 
 function getDefaultDates() {
   const now = new Date();
@@ -287,6 +288,9 @@ export async function POST(req: Request) {
       if (echo) items.push(echo);
       await logMany(items);
     }
+
+    // the finance team and the lead's BDM/BDE get the new link by email (never throws)
+    await notifyPaymentLinkCreated(targetTable as "payment_links" | "payments", insertedId, { id: user.id, name: user.name, role: user.role });
 
     return NextResponse.json({
       ok: true,

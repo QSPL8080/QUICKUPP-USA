@@ -1,0 +1,203 @@
+import "server-only";
+import type { RowDataPacket } from "mysql2/promise";
+import { getPool } from "@/lib/db";
+import { addAlerts, adminMembers, emailTeam, membersById, type TeamMember } from "@/lib/crm/alerts";
+import { enquiryCode, isEnquirySource } from "@/lib/crm/leadOptions";
+
+/*
+ * Timed team emails, checked every 5 minutes while the server runs:
+ *  - Meeting reminder: about an hour before a meeting starts, the BDM taking it
+ *    and the team member who scheduled it (nobody yet: the Admins and the Super Admin)
+ *  - Follow-up overdue: the morning after a meeting note's follow-up date has
+ *    passed, the person who wrote the note and the BDM taking the meeting
+ *    (nobody: the Admins and the Super Admin)
+ * Each email and CRM notification goes out once: crm_sent_reminders keeps a key
+ * for each one sent (a rescheduled meeting or a new follow-up date gets a new key,
+ * so it is reminded again). Set TEAM_REMINDERS=off to switch these off.
+ */
+
+const PLACEHOLDER_EMAIL = "client@booking";
+const REMIND_MINUTES = 60;
+/** follow-ups that passed more than this many days ago are not sent (no flood of old ones) */
+const FOLLOW_UP_WINDOW_DAYS = 7;
+
+let tableReady = false;
+async function ensureTable() {
+  if (tableReady) return;
+  await getPool().query(`CREATE TABLE IF NOT EXISTS crm_sent_reminders (
+    id       INT UNSIGNED NOT NULL AUTO_INCREMENT,
+    ref_key  VARCHAR(190) NOT NULL,
+    kind     VARCHAR(40)  NOT NULL DEFAULT '',
+    sent_at  TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (id),
+    UNIQUE KEY uq_ref_key (ref_key)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`);
+  tableReady = true;
+}
+
+/** Takes the key for this reminder; false when it was already sent (also by another server) */
+async function claim(key: string, kind: string) {
+  const [res] = await getPool().query("INSERT IGNORE INTO crm_sent_reminders (ref_key, kind) VALUES (?, ?)", [key.slice(0, 190), kind]);
+  return Number((res as { affectedRows?: number }).affectedRows || 0) > 0;
+}
+
+const fmt = (iso: string, tz: string) => {
+  try {
+    return new Date(iso).toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  } catch {
+    return new Date(iso).toUTCString();
+  }
+};
+const istTime = (iso: string) =>
+  new Date(iso).toLocaleString("en-IN", { timeZone: "Asia/Kolkata", weekday: "short", day: "numeric", month: "short", year: "numeric", hour: "numeric", minute: "2-digit" }) + " IST";
+/** Today's date in India, YYYY-MM-DD (the team works from Pune) */
+const todayIst = (offsetDays = 0) => new Date(Date.now() + offsetDays * 86_400_000).toLocaleDateString("en-CA", { timeZone: "Asia/Kolkata" });
+const prettyDate = (ymd: string) => {
+  const d = new Date(`${ymd}T12:00:00Z`);
+  return Number.isNaN(d.getTime()) ? ymd : d.toLocaleDateString("en-US", { timeZone: "UTC", weekday: "short", month: "short", day: "numeric", year: "numeric" });
+};
+const locationOf = (type: unknown, text: unknown) => {
+  const t = String(type || "").toLowerCase();
+  const kind = t.includes("google") ? "Google Meet" : t.includes("zoom") ? "Zoom" : t.includes("teams") ? "Microsoft Teams" : t.includes("phone") || t.includes("call") ? "Phone call" : t === "physical" ? "In person" : "";
+  return [kind, String(text || "")].filter(Boolean).join(" · ");
+};
+const clientEmail = (v: unknown) => (v && String(v) !== PLACEHOLDER_EMAIL ? String(v) : "");
+const meetingHref = (id: number) => `/crm/meetings?open=${id}`;
+
+/** The given accounts that are still active; nobody → the Admins and the Super Admin */
+async function peopleOr(ids: (number | null | undefined)[]): Promise<TeamMember[]> {
+  const list = await membersById(ids.map((n) => Number(n || 0)));
+  return list.length ? list : adminMembers();
+}
+
+/* ---------------------------------------------------------------- meeting reminders */
+
+async function meetingReminders() {
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT id, event_name, DATE_FORMAT(start_time, '%Y-%m-%dT%H:%i:%sZ') AS start_iso, invitee_name, invitee_email, invitee_phone,
+            invitee_timezone, location_type, location_text, join_url, created_by, assigned_bdm_id, lead_source, lead_id
+       FROM crm_meetings
+      WHERE deleted_at IS NULL AND status <> 'canceled' AND outcome IS NULL
+        AND start_time > UTC_TIMESTAMP() AND start_time <= UTC_TIMESTAMP() + INTERVAL ${REMIND_MINUTES} MINUTE
+      ORDER BY start_time`
+  );
+  for (const m of rows) {
+    const id = Number(m.id);
+    const start = String(m.start_iso);
+    if (!(await claim(`meeting:${id}:${start}`, "meeting_reminder"))) continue;
+    const to = await peopleOr([m.assigned_bdm_id, m.created_by]);
+    if (!to.length) continue;
+    const client = String(m.invitee_name || clientEmail(m.invitee_email) || "a client");
+    const minutes = Math.max(1, Math.round((new Date(start).getTime() - Date.now()) / 60_000));
+    const tz = m.invitee_timezone && !/^(UTC|Etc\/|GMT)/i.test(String(m.invitee_timezone)) ? String(m.invitee_timezone) : "";
+    const leadId = Number(m.lead_id || 0);
+    await addAlerts(
+      to.map((t) => t.id),
+      { kind: "meeting_reminder", title: `Meeting in ${minutes} min: ${client}`, sub: `${String(m.event_name || "Strategy Call")} · ${istTime(start)}`, href: meetingHref(id) }
+    );
+    await emailTeam(to, {
+      subject: `Reminder: meeting with ${client} in ${minutes} minutes | Quickupp CRM`,
+      tag: "MEETING REMINDER",
+      color: "#f59e0b",
+      heading: `Your meeting with ${client} starts in ${minutes} minutes`,
+      intro: "Open the meeting in the CRM to read the client's details, the BDE's remarks and the earlier history before you join.",
+      rows: [
+        ["Client", String(m.invitee_name || "")],
+        ["Email", clientEmail(m.invitee_email)],
+        ["Phone", String(m.invitee_phone || "")],
+        ["Meeting", String(m.event_name || "Strategy Call")],
+        ["Time (India)", istTime(start)],
+        ["Time (US Eastern)", fmt(start, "America/New_York")],
+        ["Client's time", tz && tz !== "America/New_York" && tz !== "Asia/Kolkata" ? fmt(start, tz) : ""],
+        ["Location", locationOf(m.location_type, m.location_text)],
+        ["Join link", String(m.join_url || "")],
+        ["Lead", leadId && isEnquirySource(m.lead_source) ? enquiryCode(m.lead_source, leadId) : ""],
+      ],
+      cta: { label: "Open the meeting", href: meetingHref(id) },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------- follow-ups overdue */
+
+async function followUpReminders() {
+  const today = todayIst();
+  const oldest = todayIst(-FOLLOW_UP_WINDOW_DAYS);
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT n.id, n.meeting_id, n.user_id, n.user_name, n.details, m.event_name, m.invitee_name, m.invitee_email, m.invitee_phone,
+            m.assigned_bdm_id, m.lead_source, m.lead_id
+       FROM crm_meeting_notes n JOIN crm_meetings m ON m.id = n.meeting_id
+      WHERE m.deleted_at IS NULL AND n.details LIKE '%followUpDate%'
+      ORDER BY n.id DESC`
+  );
+  const seenMeetings = new Set<number>();
+  for (const n of rows) {
+    const meetingId = Number(n.meeting_id);
+    let details: Record<string, unknown> = {};
+    try {
+      details = JSON.parse(String(n.details || "{}"));
+    } catch {}
+    const due = typeof details.followUpDate === "string" ? details.followUpDate.trim() : "";
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(due)) continue;
+    // only the latest note with a follow-up date counts for each meeting
+    if (seenMeetings.has(meetingId)) continue;
+    seenMeetings.add(meetingId);
+    if (!(due < today && due >= oldest)) continue;
+    if (!(await claim(`followup:${Number(n.id)}:${due}`, "follow_up_overdue"))) continue;
+
+    const to = await peopleOr([n.user_id, n.assigned_bdm_id]);
+    if (!to.length) continue;
+    const client = String(n.invitee_name || clientEmail(n.invitee_email) || "a client");
+    const leadId = Number(n.lead_id || 0);
+    const nextSteps = typeof details.nextSteps === "string" ? details.nextSteps.slice(0, 600) : "";
+    await addAlerts(
+      to.map((t) => t.id),
+      { kind: "follow_up_overdue", title: `Follow-up overdue: ${client}`, sub: `Was due ${prettyDate(due)} · note by ${String(n.user_name || "team")}`, href: meetingHref(meetingId) }
+    );
+    await emailTeam(to, {
+      subject: `Follow-up overdue: ${client} | Quickupp CRM`,
+      tag: "FOLLOW-UP OVERDUE",
+      color: "#dc2626",
+      heading: `The follow-up with ${client} is overdue`,
+      intro: "The follow-up date in the meeting notes has passed. Contact the client, then add a new note with the next follow-up date.",
+      rows: [
+        ["Client", String(n.invitee_name || "")],
+        ["Email", clientEmail(n.invitee_email)],
+        ["Phone", String(n.invitee_phone || "")],
+        ["Meeting", String(n.event_name || "Strategy Call")],
+        ["Follow-up date", prettyDate(due)],
+        ["Next steps", nextSteps],
+        ["Note by", String(n.user_name || "")],
+        ["Lead", leadId && isEnquirySource(n.lead_source) ? enquiryCode(n.lead_source, leadId) : ""],
+      ],
+      cta: { label: "Open the meeting", href: meetingHref(meetingId) },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------- the 5-minute run */
+
+declare global {
+  var __qsTeamReminderTimer: ReturnType<typeof setInterval> | undefined;
+  var __qsTeamReminderBusy: boolean | undefined;
+}
+
+export async function runTeamRemindersOnce() {
+  if (globalThis.__qsTeamReminderBusy) return;
+  globalThis.__qsTeamReminderBusy = true;
+  try {
+    await ensureTable();
+    await meetingReminders().catch((err) => console.error("[team reminders] meeting reminders failed:", err));
+    await followUpReminders().catch((err) => console.error("[team reminders] follow-up reminders failed:", err));
+  } finally {
+    globalThis.__qsTeamReminderBusy = false;
+  }
+}
+
+/** Starts the meeting-reminder and follow-up check (called once when the server starts) */
+export function startTeamReminderSchedule() {
+  if (globalThis.__qsTeamReminderTimer || process.env.TEAM_REMINDERS === "off") return;
+  const tick = () => void runTeamRemindersOnce().catch((err) => console.error("[team reminders] run failed:", err));
+  setTimeout(tick, 3 * 60 * 1000); // first check a few minutes after start
+  globalThis.__qsTeamReminderTimer = setInterval(tick, 5 * 60 * 1000);
+}

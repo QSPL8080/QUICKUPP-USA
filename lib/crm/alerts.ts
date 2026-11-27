@@ -21,7 +21,10 @@ export type AlertKind =
   | "meeting_completed"
   | "client_converted"
   | "payment_received"
-  | "balance_paid";
+  | "balance_paid"
+  | "payment_link_created"
+  | "meeting_reminder"
+  | "follow_up_overdue";
 
 export type TeamMember = { id: number; name: string; email: string; role: string };
 

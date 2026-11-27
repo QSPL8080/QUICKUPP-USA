@@ -7,6 +7,7 @@ import { ENQUIRY_STATUS_LABEL, SOURCE_LABEL, clientCode, enquiryCode, isEnquiryS
 import { logActivity } from "@/lib/crm/activity";
 import { addAlerts } from "@/lib/crm/alerts";
 import { audit } from "@/lib/crm/audit";
+import { emailPaymentReceived } from "@/lib/crm/teamEmails";
 
 /*
  * Clients: a lead becomes a client when the first payment for it comes in (a
@@ -120,10 +121,13 @@ export async function notifyPaymentReceived(table: "payment_links" | "payments",
         ? `${order} · ${fmt(r.amount)} of ${fmt(r.total_amount)}, ${fmt(r.remaining_amount)} still due`
         : `${order} · ${fmt(r.total_amount || r.amount)} fully paid`;
     const team = await financeTeam();
+    const alert = { kind: kind === "balance" ? ("balance_paid" as const) : ("payment_received" as const), title, sub, href: `/crm/payments?q=${encodeURIComponent(order)}` };
     await addAlerts(
       team.map((t) => t.id),
-      { kind: kind === "balance" ? "balance_paid" : "payment_received", title, sub, href: `/crm/payments?q=${encodeURIComponent(order)}` }
+      alert
     );
+    // and an email to the same team and to the lead's BDM/BDE (same style as the other CRM emails)
+    await emailPaymentReceived(table, id, kind, alert);
   } catch (err) {
     console.error("[clients] could not send the payment notification:", err);
   }

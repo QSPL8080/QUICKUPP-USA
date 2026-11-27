@@ -11,5 +11,9 @@ export async function register() {
     // balance reminders (10 days and 2 days before the due date), checked every hour
     .then(() => import("./lib/crm/balanceReminders"))
     .then(({ startBalanceReminderSchedule }) => startBalanceReminderSchedule())
-    .catch((err) => console.error("[reminders] could not start:", err));
+    .catch((err) => console.error("[reminders] could not start:", err))
+    // team emails: meeting reminders (an hour before) and overdue follow-ups, checked every 5 minutes
+    .then(() => import("./lib/crm/teamReminders"))
+    .then(({ startTeamReminderSchedule }) => startTeamReminderSchedule())
+    .catch((err) => console.error("[team reminders] could not start:", err));
 }

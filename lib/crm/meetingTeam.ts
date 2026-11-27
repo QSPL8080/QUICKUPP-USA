@@ -402,8 +402,72 @@ export async function setMeetingOutcome(id: number, outcome: "completed" | "no_s
         href: meetingHref(id),
       }
     );
+    await emailMeetingCompleted(m, admins, by);
   }
   return { ok: true };
+}
+
+/**
+ * The email that goes with "Meeting completed": the Admins and the Super Admin
+ * and the BDM taking the meeting get the meeting report (from the latest note);
+ * the BDE who scheduled it gets a short version without the notes (a BDE never
+ * reads a BDM's notes). Nobody is emailed about their own action. Never throws.
+ */
+async function emailMeetingCompleted(m: Basics, admins: Awaited<ReturnType<typeof adminMembers>>, by: U) {
+  try {
+    const client = m.invitee_name || (m.invitee_email && m.invitee_email !== PLACEHOLDER_EMAIL ? m.invitee_email : "") || "the client";
+    const team = await membersById([m.assigned_bdm_id || 0, m.created_by || 0]);
+    const full = [...admins, ...team.filter((t) => t.role !== "bde")].filter((t, i, all) => t.id !== by.id && all.findIndex((x) => x.id === t.id) === i);
+    const short = team.filter((t) => t.role === "bde" && t.id !== by.id && !full.some((f) => f.id === t.id));
+    // the people who don't have the CRM notification yet (the BDM / BDE) get it now
+    const extra = [...full, ...short].filter((t) => !admins.some((a) => a.id === t.id)).map((t) => t.id);
+    if (extra.length) {
+      await addAlerts(extra, {
+        kind: "meeting_completed",
+        title: `Meeting completed: ${client}`,
+        sub: `By ${by.name} (${roleName(by.role)})`,
+        href: meetingHref(m.id),
+      });
+    }
+    const [noteRows] = await getPool()
+      .query("SELECT user_name, note, details FROM crm_meeting_notes WHERE meeting_id = ? ORDER BY id DESC LIMIT 1", [m.id])
+      .catch(() => [[]] as unknown as [Record<string, unknown>[]]);
+    const n = (noteRows as Record<string, unknown>[])[0];
+    const d = n ? readNoteDetails(n.details) : {};
+    const clip = (v: unknown, max = 800) => {
+      const t = String(v ?? "").trim();
+      return t.length > max ? `${t.slice(0, max - 1)}…` : t;
+    };
+    const base: [string, string][] = [
+      ["Client", m.invitee_name || ""],
+      ["Email", m.invitee_email && m.invitee_email !== PLACEHOLDER_EMAIL ? m.invitee_email : ""],
+      ["Phone", m.invitee_phone || ""],
+      ["Meeting", m.event_name || "Strategy Call"],
+      ["Time", timeRows(m)],
+      ["Outcome", "Completed"],
+      ["Completed by", `${by.name} (${roleName(by.role)})`],
+    ];
+    const report: [string, string][] = [
+      ["Summary", clip(d.summary || n?.note)],
+      ["Client requirements", clip(d.requirements)],
+      ["Service interest", clip(d.serviceInterest)],
+      ["Budget", clip(d.budget)],
+      ["Next steps", clip(d.nextSteps)],
+      ["Follow-up date", d.followUpDate || ""],
+      ["Remarks", clip(d.remarks)],
+    ];
+    const msg = {
+      subject: `Meeting Completed: ${client} | Quickupp CRM`,
+      tag: "MEETING COMPLETED",
+      color: "#16a34a",
+      heading: `The meeting with ${client} is completed`,
+      cta: { label: "Open the meeting", href: meetingHref(m.id) },
+    };
+    if (full.length) await emailTeam(full, { ...msg, intro: `${by.name} marked this meeting Completed and added the meeting report.`, rows: [...base, ...report] });
+    if (short.length) await emailTeam(short, { ...msg, intro: `${by.name} marked the meeting you scheduled as Completed.`, rows: base });
+  } catch (err) {
+    console.error("[meetings] meeting completed email failed:", err);
+  }
 }
 
 /** Tells the Admins a BDM/BDE added notes after a meeting (CRM notification only) */

@@ -100,6 +100,9 @@ const ALERT_LABEL: Record<string, string> = {
   client_converted: "NEW CLIENT",
   payment_received: "PAYMENT RECEIVED",
   balance_paid: "BALANCE PAID",
+  payment_link_created: "PAYMENT LINK CREATED",
+  meeting_reminder: "MEETING REMINDER",
+  follow_up_overdue: "FOLLOW-UP OVERDUE",
 };
 
 const money = (extra: string) => {
