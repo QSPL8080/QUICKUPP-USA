@@ -1991,3 +1991,51 @@ a.crm-pdash-chip:hover {
 .crm-paypick-row { display: block; width: 100%; text-align: left; padding: 9px 12px; cursor: pointer; color: #0f172a; }
 .crm-paypick-row:hover, .crm-paypick-row:focus-visible { background: #f8fafc; outline: none; }
 .crm-paypick-row .crm-cell-sub { display: block; }
+
+/* KPI strips (dashboards, quotations, accounting): same look as the Payments Dashboard strip */
+.crm-root .crm-kpi-strip {
+  margin-bottom: 16px;
+}
+.crm-root .crm-kpi-hl .crm-pdash-value {
+  color: #4f46e5;
+}
+.crm-root .crm-kpi-blank {
+  pointer-events: none;
+}
+.crm-root a.crm-pdash-cell-link,
+.crm-root a.crm-pdash-cell-link:hover {
+  text-decoration: none;
+}
+@media (min-width: 1201px) {
+  .crm-root .crm-kpi-strip {
+    grid-template-columns: repeat(var(--kpi-cols, 4), minmax(0, 1fr));
+  }
+  .crm-root .crm-kpi-strip > .crm-pdash-cell {
+    border-left: 1px solid var(--crm-line);
+    border-top: 0;
+  }
+  .crm-root .crm-kpi-strip > .crm-pdash-cell.crm-kpi-rs {
+    border-left: 0;
+  }
+  .crm-root .crm-kpi-strip > .crm-pdash-cell.crm-kpi-rn {
+    border-top: 1px solid var(--crm-line);
+  }
+}
+@media (max-width: 1200px) {
+  .crm-root .crm-kpi-strip > .crm-kpi-blank {
+    display: none;
+  }
+}
+/* label / value / note share rows across the strip, so a label that wraps to two
+   lines doesn't push its value lower than the cells beside it */
+@supports (grid-template-rows: subgrid) {
+  .crm-root .crm-kpi-strip > .crm-pdash-cell {
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    align-content: start;
+  }
+  .crm-root .crm-kpi-strip .crm-pdash-label {
+    align-self: start;
+  }
+}

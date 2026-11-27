@@ -3,6 +3,7 @@ import { actionAllowed, isAdminLike, isSalesRole, requireArea } from "@/lib/crm/
 import { QUOTE_STATUSES, QUOTE_STATUS_LABEL, canWorkQuotes, listQuotations } from "@/lib/crm/quotations";
 import QuotationsView from "@/components/crm/QuotationsView";
 import { PageHead, Pager } from "@/components/crm/ListTools";
+import { Kpi, KpiStrip } from "@/components/crm/PerfTables";
 
 export const dynamic = "force-dynamic";
 
@@ -34,21 +35,11 @@ export default async function QuotationsPage({ searchParams }: Props) {
         title="Quotations"
         sub="Every quotation shared with a client by email, with its status. Record a new one from the lead (All Enquiries → open the lead → Quotations). Approved tells the Sales Head and the Admins, ready for the payment link."
       />
-      <section className="crm-kpis" style={{ marginBottom: 14 }}>
-        <div className="crm-kpi">
-          <p className="crm-kpi-label">Quotations</p>
-          <p className="crm-kpi-value">{data.total}</p>
-          <p className="crm-kpi-note">{filtered ? "match the filters" : "in total"}</p>
-        </div>
-        <div className="crm-kpi">
-          <p className="crm-kpi-label">Total quoted</p>
-          <p className="crm-kpi-value">{fmtMoney(data.sums.quoted)}</p>
-        </div>
-        <div className="crm-kpi crm-kpi-accent">
-          <p className="crm-kpi-label">Approved value</p>
-          <p className="crm-kpi-value">{fmtMoney(data.sums.approved)}</p>
-        </div>
-      </section>
+      <KpiStrip>
+        <Kpi label="Quotations" value={data.total} note={filtered ? "match the filters" : "in total"} />
+        <Kpi label="Total quoted" value={fmtMoney(data.sums.quoted)} note="all statuses" />
+        <Kpi label="Approved value" value={fmtMoney(data.sums.approved)} note="approved quotations" accent />
+      </KpiStrip>
       <form className="crm-filters crm-filters-wrap" method="get">
         <label className="crm-search">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" aria-hidden="true">

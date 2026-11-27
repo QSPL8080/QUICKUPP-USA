@@ -5,7 +5,7 @@ import { financialReport, getSettings, gstRegister, listInvoices, listRefunds, m
 import InvoicesView from "@/components/crm/InvoicesView";
 import RefundsView from "@/components/crm/RefundsView";
 import AccountingSettingsForm from "@/components/crm/AccountingSettingsForm";
-import { Kpi } from "@/components/crm/PerfTables";
+import { Kpi, KpiStrip } from "@/components/crm/PerfTables";
 import { PageHead, Pager } from "@/components/crm/ListTools";
 
 export const dynamic = "force-dynamic";
@@ -80,12 +80,12 @@ export default async function AccountingPage({ searchParams }: Props) {
     const data = await listInvoices({ q: sp.q, status: sp.status, from, to, page: Number(sp.page) || 1 });
     body = (
       <>
-        <section className="crm-kpis crm-kpis-wrap">
+        <KpiStrip>
           <Kpi label="Invoices" value={data.total} note={sp.q || sp.status || from || to ? "match the filters" : "in total"} />
           <Kpi label="Invoiced" value={money(data.sums.invoiced)} accent />
           <Kpi label="Outstanding" value={money(data.sums.outstanding)} note="still to be paid" />
           <Kpi label="GST charged" value={money(data.sums.gst)} />
-        </section>
+        </KpiStrip>
         {filters(
           [
             ["paid", "Paid"],
@@ -110,11 +110,11 @@ export default async function AccountingPage({ searchParams }: Props) {
     const data = await listRefunds({ q: sp.q, status: sp.status, from, to, page: Number(sp.page) || 1 });
     body = (
       <>
-        <section className="crm-kpis crm-kpis-wrap">
+        <KpiStrip>
           <Kpi label="Refunds" value={data.total} />
           <Kpi label="Refunded (processed)" value={money(data.sums.processed)} accent />
           <Kpi label="Pending refunds" value={money(data.sums.pending)} note="to be sent back" />
-        </section>
+        </KpiStrip>
         {filters(
           [
             ["processed", "Processed"],
@@ -149,13 +149,13 @@ export default async function AccountingPage({ searchParams }: Props) {
             Export CSV
           </a>
         </form>
-        <section className="crm-kpis crm-kpis-wrap">
+        <KpiStrip>
           <Kpi label="Taxable value" value={money(g.totals.taxable)} />
           <Kpi label="CGST" value={money(g.totals.cgst)} />
           <Kpi label="SGST" value={money(g.totals.sgst)} />
           <Kpi label="IGST" value={money(g.totals.igst)} />
           <Kpi label="Invoice total" value={money(g.totals.total)} accent />
-        </section>
+        </KpiStrip>
         <div className="crm-card crm-card-flush">
           {!g.items.length ? (
             <p className="crm-empty">No invoices in this period.</p>
@@ -208,13 +208,13 @@ export default async function AccountingPage({ searchParams }: Props) {
     const sum = (k: "collected" | "refunded" | "net" | "invoiced" | "gst") => rows.reduce((a, r) => a + r[k], 0);
     body = (
       <>
-        <section className="crm-kpis crm-kpis-wrap">
+        <KpiStrip>
           <Kpi label="Collected (12 months)" value={money(sum("collected"))} accent />
           <Kpi label="Refunded" value={money(sum("refunded"))} />
           <Kpi label="Net collections" value={money(sum("net"))} />
           <Kpi label="Invoiced" value={money(sum("invoiced"))} />
           <Kpi label="GST charged" value={money(sum("gst"))} />
-        </section>
+        </KpiStrip>
         <div className="crm-card crm-card-flush">
           <div className="crm-table-scroll">
             <table className="crm-table crm-perf-table">

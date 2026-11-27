@@ -4,7 +4,7 @@ import { viewerTimeZone } from "@/lib/crm/crmTime";
 import { PERIODS, accountSummary, bdeReport, bdmReport, periodRange, salesOverview, type Range } from "@/lib/crm/performance";
 import { followUpCounts } from "@/lib/crm/data";
 import { accountingTotals } from "@/lib/crm/accounting";
-import { BarList, BdeTable, BdmTable, Kpi } from "@/components/crm/PerfTables";
+import { BarList, BdeTable, BdmTable, Kpi, KpiStrip } from "@/components/crm/PerfTables";
 import { PageHead } from "@/components/crm/ListTools";
 
 /*
@@ -48,7 +48,7 @@ export async function BdeDashboard({ user, period }: { user: CrmUser; period?: s
     <>
       <PageHead title={`Welcome back, ${user.name.split(" ")[0]}`} sub={`Your pre-sales numbers for ${range.label.toLowerCase() === "today" ? "today" : range.label}.`} />
       <PeriodPicker period={p} />
-      <section className="crm-kpis crm-dash-kpis crm-kpis-wrap">
+      <KpiStrip>
         <Kpi label="Total assigned leads" value={m.leadsAssigned} note="assigned to you" accent href="/crm/enquiries" />
         <Kpi label="Contacted leads" value={m.contacted} note="successfully contacted" />
         <Kpi label="Interested leads" value={m.interested} note="showing interest" />
@@ -59,7 +59,7 @@ export async function BdeDashboard({ user, period }: { user: CrmUser; period?: s
         <Kpi label="Not interested" value={m.notInterested} note="leads rejected" />
         <Kpi label="Conversion to meetings" value={`${m.leadToMeeting}%`} note="of your leads got a meeting" />
         <Kpi label="Follow-ups overdue" value={fu.overdue} note={`${fu.today} today · ${fu.upcoming} coming`} href="/crm/follow-ups?tab=overdue" />
-      </section>
+      </KpiStrip>
     </>
   );
 }
@@ -74,7 +74,7 @@ export async function BdmDashboard({ user, period }: { user: CrmUser; period?: s
     <>
       <PageHead title={`Welcome back, ${user.name.split(" ")[0]}`} sub={`Your meetings, quotations and deals for ${range.label.toLowerCase() === "today" ? "today" : range.label}.`} />
       <PeriodPicker period={p} />
-      <section className="crm-kpis crm-dash-kpis crm-kpis-wrap">
+      <KpiStrip>
         <Kpi label="Meetings assigned" value={m.meetingsAssigned} accent href="/crm/meetings" />
         <Kpi label="Meetings completed" value={m.meetingsCompleted} />
         <Kpi label="Meetings rescheduled" value={m.meetingsRescheduled} />
@@ -86,7 +86,7 @@ export async function BdmDashboard({ user, period }: { user: CrmUser; period?: s
         <Kpi label="Revenue collected" value={usd(m.revenueCollected)} note="paid on your leads" />
         <Kpi label="Meeting-to-deal" value={`${m.meetingToDeal}%`} />
         <Kpi label="Follow-ups overdue" value={fu.overdue} note={`${fu.today} today · ${fu.upcoming} coming`} href="/crm/follow-ups?tab=overdue" />
-      </section>
+      </KpiStrip>
     </>
   );
 }
@@ -103,7 +103,7 @@ export async function SalesSection({ period, heading = true }: { period?: string
           <PeriodPicker period={p} />
         </div>
       )}
-      <section className="crm-kpis crm-dash-kpis crm-kpis-wrap">
+      <KpiStrip>
         <Kpi label="Incoming leads" value={o.incomingLeads} accent href="/crm/enquiries" />
         <Kpi label="Unassigned leads" value={o.unassignedLeads} note="open, nobody on them" href="/crm/enquiries?assignee=none" />
         <Kpi label="Leads assigned" value={o.leadsAssigned} note={`${o.bdeCount} BDEs · ${o.bdmCount} BDMs`} />
@@ -114,7 +114,7 @@ export async function SalesSection({ period, heading = true }: { period?: string
         <Kpi label="Quotations" value={o.quotationsTotal} note={`${o.quotationsApproved} approved`} href="/crm/quotations" />
         <Kpi label="Deals won" value={o.dealsWon} note={`${o.dealsLost} lost`} />
         <Kpi label="Total sales value" value={usd(o.totalSalesValue)} note="paid payment links" />
-      </section>
+      </KpiStrip>
       <div className="crm-dash-grid-2">
         <div className="crm-card">
           <div className="crm-card-head">
@@ -162,7 +162,7 @@ export async function AccountantDashboard({ user }: { user: CrmUser }) {
   return (
     <>
       <PageHead title={`Welcome back, ${user.name.split(" ")[0]}`} sub="Payments, collections and refunds. Open Payments for every record and Clients for their documents." />
-      <section className="crm-kpis crm-dash-kpis crm-kpis-wrap">
+      <KpiStrip>
         <Kpi label="Total payments received" value={usd(a.received)} accent href="/crm/payments?status=paid" />
         <Kpi label="Today's collections" value={usd(a.today)} />
         <Kpi label="Monthly collections" value={usd(a.month)} note="this month" />
@@ -172,7 +172,7 @@ export async function AccountantDashboard({ user }: { user: CrmUser }) {
         <Kpi label="Refunds recorded" value={usd(acc.refunded)} note={acc.refundsPending ? `${acc.refundsPending} pending` : "processed"} href="/crm/accounting?tab=refunds" />
         <Kpi label="Invoices" value={acc.invoices} note="generated" href="/crm/accounting?tab=invoices" />
         <Kpi label="GST this month" value={usd(acc.gstMonth)} href="/crm/accounting?tab=gst" />
-      </section>
+      </KpiStrip>
       <p className="crm-muted" style={{ fontSize: 13 }}>
         <Link href="/crm/payments/dashboard" className="crm-link">
           Open the Payments Dashboard

@@ -1,3 +1,4 @@
+import { Children, cloneElement, isValidElement, type CSSProperties, type ReactElement } from "react";
 import type { BdeRow, BdmRow } from "@/lib/crm/performance";
 
 /* The BDE and BDM performance tables (Reports tab and the Sales Head dashboard). Server components. */
@@ -135,22 +136,67 @@ export function BdmTable({ rows, compact }: { rows: BdmRow[]; compact?: boolean 
   );
 }
 
-/** A KPI tile */
-export function Kpi({ label, value, note, accent, href }: { label: string; value: string | number; note?: string; accent?: boolean; href?: string }) {
+/**
+ * A KPI cell, in the same style as the Payments Dashboard strip (label, value
+ * straight under it, note): use inside KpiStrip.
+ */
+export function Kpi({
+  label,
+  value,
+  note,
+  accent,
+  href,
+  pos = "",
+}: {
+  label: string;
+  value: string | number;
+  note?: string;
+  accent?: boolean;
+  href?: string;
+  /** set by KpiStrip: where the cell sits in its grid */
+  pos?: string;
+}) {
   const inner = (
     <>
-      <p className="crm-kpi-label">{label}</p>
-      <p className="crm-kpi-value">{value}</p>
-      {note && <p className="crm-kpi-note">{note}</p>}
+      <p className="crm-pdash-label">{label}</p>
+      <p className="crm-pdash-value">{value}</p>
+      <p className="crm-pdash-note">{note ? (href ? <>{note} &rarr;</> : note) : href ? <>View &rarr;</> : "\u00a0"}</p>
     </>
   );
-  const cls = `crm-kpi${accent ? " crm-kpi-accent" : ""}${href ? " crm-dash-kpi" : ""}`;
+  const cls = `crm-pdash-cell${href ? " crm-pdash-cell-link" : ""}${accent ? " crm-kpi-hl" : ""}${pos}`;
   return href ? (
     <a href={href} className={cls}>
       {inner}
     </a>
   ) : (
     <div className={cls}>{inner}</div>
+  );
+}
+
+/*
+ * The row of KPI cells, joined like the Payments Dashboard strip. Up to 5 per
+ * row; with more, the rows are split evenly and the last row is filled with
+ * blank cells, so every line and border lines up.
+ */
+export function KpiStrip({ children }: { children: React.ReactNode }) {
+  const items = Children.toArray(children).filter(Boolean);
+  const n = items.length;
+  let cols = Math.min(n, 5);
+  if (n > 5) {
+    // the column count (5, 4 or 3) that leaves the fewest blank cells; ties go to more columns
+    cols = [5, 4, 3].reduce((best, c) => ((c - (n % c)) % c < (best - (n % best)) % best ? c : best), 5);
+  }
+  const blanks = cols ? (cols - (n % cols)) % cols : 0;
+  // a cell that starts a row has no left line; a cell below the first row has a top line
+  const pos = (i: number) => `${i % cols === 0 ? " crm-kpi-rs" : ""}${i >= cols ? " crm-kpi-rn" : ""}`;
+  const style = { "--kpi-cols": cols } as CSSProperties;
+  return (
+    <section className="crm-pdash-strip crm-kpi-strip" style={style}>
+      {items.map((item, i) => (isValidElement(item) ? cloneElement(item as ReactElement<{ pos?: string }>, { pos: pos(i) }) : item))}
+      {Array.from({ length: blanks }, (_, i) => (
+        <div key={`blank-${i}`} className={`crm-pdash-cell crm-kpi-blank${pos(n + i)}`} aria-hidden="true" />
+      ))}
+    </section>
   );
 }
 
