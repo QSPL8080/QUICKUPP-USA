@@ -5,7 +5,7 @@ import { ACTIVITY_ACTIONS, AUDIT_ACTIONS, listLog } from "@/lib/crm/auditLog";
 import { viewerTimeZone } from "@/lib/crm/crmTime";
 import { getPool } from "@/lib/db";
 import { PageHead, Pager } from "@/components/crm/ListTools";
-import LocalDateTime from "@/components/crm/LocalDateTime";
+import AuditTable from "@/components/crm/AuditTable";
 
 export const dynamic = "force-dynamic";
 
@@ -16,10 +16,11 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
  * Audit Log (Super Admin only): who did what, and when, across the CRM.
  * "Important actions" are deletes, restores, assignments, quotations,
  * permission changes and documents; "All activity" is every change to every
- * lead, payment and payment link. Nothing here can be changed or removed.
+ * lead, payment and payment link. Nothing here can be changed; the Super Admin
+ * can delete entries in bulk (payment entries are always kept).
  */
 export default async function AuditPage({ searchParams }: Props) {
-  await requireArea("audit");
+  const me = await requireArea("audit");
   const sp = await searchParams;
   const kind = sp.kind === "activity" ? "activity" : "actions";
   const actions = kind === "activity" ? ACTIVITY_ACTIONS : AUDIT_ACTIONS;
@@ -42,7 +43,7 @@ export default async function AuditPage({ searchParams }: Props) {
     <>
       <PageHead
         title="Audit Log"
-        sub="Who did what, and when. Important actions (deletes, restores, assignments, quotations, permission changes, documents) and every change to every lead and payment. Nothing here can be edited or removed."
+        sub="Who did what, and when. Important actions (deletes, restores, assignments, quotations, permission changes, documents) and every change to every lead and payment. Nothing here can be edited; the Super Admin can delete entries in bulk (payment entries are always kept)."
       />
       <div className="crm-payments-tabs" style={{ marginBottom: "1rem" }}>
         <Link href="?kind=actions" className={`crm-payments-tab ${kind === "actions" ? "is-active" : ""}`}>
@@ -97,41 +98,16 @@ export default async function AuditPage({ searchParams }: Props) {
       </p>
       <div className="crm-card crm-card-flush">
         {data.items.length ? (
-          <table className="crm-table">
-            <thead>
-              <tr>
-                <th>When</th>
-                <th>Who</th>
-                <th>Action</th>
-                <th>Record</th>
-                <th>What happened</th>
-              </tr>
-            </thead>
-            <tbody>
-              {data.items.map((r) => (
-                <tr key={r.id}>
-                  <td data-label="When" className="crm-nowrap">
-                    <LocalDateTime iso={r.at} />
-                  </td>
-                  <td data-label="Who">
-                    <span className="crm-strong">{r.who}</span>
-                    {r.role && <span className="crm-cell-sub">{roleName(r.role) === "Admin" && r.role !== "admin" ? r.role : roleName(r.role)}</span>}
-                  </td>
-                  <td data-label="Action">{r.action}</td>
-                  <td data-label="Record" className="crm-nowrap">
-                    {r.href ? (
-                      <a className="crm-link" href={r.href}>
-                        {r.what}
-                      </a>
-                    ) : (
-                      r.what
-                    )}
-                  </td>
-                  <td data-label="What happened">{r.detail}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+          <AuditTable
+            key={`${kind}-${data.page}-${JSON.stringify(f)}`}
+            kind={kind}
+            items={data.items}
+            total={data.total}
+            deletable={data.deletable}
+            filters={f}
+            filtered={filtered}
+            canDelete={me.role === "super_admin"}
+          />
         ) : (
           <p className="crm-empty">Nothing recorded{filtered ? " for these filters" : " yet"}.</p>
         )}

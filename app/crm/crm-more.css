@@ -2039,3 +2039,8 @@ a.crm-pdash-chip:hover {
     align-self: start;
   }
 }
+
+/* Audit Log: bulk delete */
+.crm-root .crm-bulk button.crm-act.crm-act-danger-ghost { color: #b91c1c !important; border-color: #fecaca !important; background: #fff !important; }
+.crm-root .crm-bulk button.crm-act.crm-act-danger-ghost:hover { background: #fef2f2 !important; border-color: #fca5a5 !important; }
+.crm-audit-lock { display: inline-grid; place-items: center; width: 18px; height: 18px; color: #94a3b8; cursor: help; }

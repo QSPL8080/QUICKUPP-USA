@@ -4,8 +4,8 @@ import { getPool } from "@/lib/db";
 /*
  * The CRM audit log (crm_audit_log): every delete, restore and removal for good,
  * every assignment, and what Viewers open in the sensitive tabs (payments,
- * clients, team accounts). Rows are only ever added, never changed or removed
- * by the CRM. Writing never throws: an audit failure is logged and the action
+ * clients, team accounts). Rows are never changed; only the Super Admin can
+ * delete them, from the Audit Log page (and that deletion is recorded here too). Writing never throws: an audit failure is logged and the action
  * itself goes on.
  */
 
@@ -25,6 +25,7 @@ export type AuditAction =
   | "permission_change"
   | "bdm_availability"
   | "accounting"
+  | "audit_delete"
   | "view";
 
 type Actor = { id?: number | null; name?: string | null; role?: string | null } | null | undefined;
