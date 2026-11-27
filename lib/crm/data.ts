@@ -62,6 +62,16 @@ export type EnquiryRow = {
   projectStatus: string;
   attachments?: unknown[];
   createdAt: string;
+  /** the sales fields: ad campaign and ad, remarks, next follow-up (YYYY-MM-DD) */
+  campaignName?: string | null;
+  adName?: string | null;
+  adPlatform?: string | null;
+  remarks?: string | null;
+  nextFollowUp?: string | null;
+  /** the role of the person in assignedUserId (bde or bdm), and the BDM handling the lead */
+  assignedRole?: string | null;
+  assignedBdmId?: number | null;
+  assignedBdmName?: string | null;
 };
 
 /** One line of the All Enquiries list */
@@ -77,10 +87,17 @@ export type LeadRow = {
   detail: string;
   assignedTo?: string | null;
   assignedUserId?: number | null;
+  assignedBdmId?: number | null;
   clientSince?: string | null;
   status: EnquiryStatus;
   projectStatus: string;
   createdAt: string;
+  channel?: string | null;
+  campaignName?: string | null;
+  nextFollowUp?: string | null;
+  /** another lead has the same email or phone */
+  duplicate?: boolean;
+  remarks?: string | null;
 };
 
 const PAGE_SIZE = 25;
@@ -90,8 +107,8 @@ const UNION_SQL = (Object.keys(SOURCES) as EnquirySource[])
   .map((k) => {
     const detail = k === "contact" ? "COALESCE(category, project_type)" : k === "youtube" ? "''" : k === "industries" ? "COALESCE(NULLIF(category, ''), service)" : "category";
     const service = k === "contact" ? "project_type" : "service";
-    const channel = k === "manual" ? "COALESCE(NULLIF(lead_channel, ''), 'Manual')" : "'Website'";
-    return `SELECT '${k}' AS src, id, full_name, email, phone, company_name, ${detail} AS detail, ${service} AS service, assigned_to, assigned_user_id, client_since, status, COALESCE(NULLIF(TRIM(project_status), ''), 'Not Started') AS project_status, ${channel} AS channel, created_at FROM \`${SOURCES[k].table}\``;
+    const channel = k === "manual" ? "COALESCE(NULLIF(lead_channel, ''), NULLIF(ad_platform, ''), 'Manual')" : "COALESCE(NULLIF(ad_platform, ''), 'Website')";
+    return `SELECT '${k}' AS src, id, full_name, email, phone, company_name, ${detail} AS detail, ${service} AS service, assigned_to, assigned_user_id, assigned_bdm_id, client_since, status, COALESCE(NULLIF(TRIM(project_status), ''), 'Not Started') AS project_status, ${channel} AS channel, campaign_name, ad_name, next_follow_up, remarks, created_at FROM \`${SOURCES[k].table}\``;
   })
   .join(" UNION ALL ");
 
@@ -101,7 +118,7 @@ const UNION_SQL_SAFE = (Object.keys(SOURCES) as EnquirySource[])
     const service = k === "contact" ? "project_type" : "service";
     const assigned = k === "manual" ? "assigned_to" : "NULL AS assigned_to";
     const channel = k === "manual" ? "COALESCE(NULLIF(lead_channel, ''), 'Manual')" : "'Website'";
-    return `SELECT '${k}' AS src, id, full_name, email, phone, company_name, ${detail} AS detail, ${service} AS service, ${assigned}, NULL AS assigned_user_id, NULL AS client_since, status, 'Not Started' AS project_status, ${channel} AS channel, created_at FROM \`${SOURCES[k].table}\``;
+    return `SELECT '${k}' AS src, id, full_name, email, phone, company_name, ${detail} AS detail, ${service} AS service, ${assigned}, NULL AS assigned_user_id, NULL AS assigned_bdm_id, NULL AS client_since, status, 'Not Started' AS project_status, ${channel} AS channel, NULL AS campaign_name, NULL AS ad_name, NULL AS next_follow_up, NULL AS remarks, created_at FROM \`${SOURCES[k].table}\``;
   })
   .join(" UNION ALL ");
 
@@ -119,15 +136,42 @@ export type LeadFilters = {
   tz?: string;
   assignedUserId?: number;
   clients?: string;
+  /** "none": not assigned yet; a number: that team member's leads (as BDE/assignee or BDM) */
+  assignee?: string;
+  /** next follow-up: "overdue", "today", "upcoming" (after today) or "any" (has one) */
+  followUp?: string;
+  /** today's date where the viewer is (YYYY-MM-DD), for the follow-up filter */
+  today?: string;
+  /** "followUp": soonest follow-up first (the Follow-ups page); otherwise newest lead first */
+  sort?: string;
 };
 
 function leadWhere(f: LeadFilters) {
   const where: string[] = [];
   const args: (string | number | Date)[] = [];
   const tz = f.tz || DEFAULT_TZ;
+  // a BDM or BDE: the leads they are assigned to, or that they handle as the BDM
   if (f.assignedUserId) {
-    where.push("assigned_user_id = ?");
-    args.push(f.assignedUserId);
+    where.push("(assigned_user_id = ? OR assigned_bdm_id = ?)");
+    args.push(f.assignedUserId, f.assignedUserId);
+  }
+  if (f.assignee === "none") where.push("assigned_user_id IS NULL AND assigned_bdm_id IS NULL AND (assigned_to IS NULL OR assigned_to = '')");
+  else if (f.assignee && /^\d+$/.test(f.assignee)) {
+    where.push("(assigned_user_id = ? OR assigned_bdm_id = ?)");
+    args.push(Number(f.assignee), Number(f.assignee));
+  }
+  if (f.followUp) {
+    const today = f.today && /^\d{4}-\d{2}-\d{2}$/.test(f.today) ? f.today : new Date().toISOString().slice(0, 10);
+    if (f.followUp === "overdue") {
+      where.push("next_follow_up < ? AND status NOT IN ('won', 'lost', 'not_interested')");
+      args.push(today);
+    } else if (f.followUp === "today") {
+      where.push("next_follow_up = ?");
+      args.push(today);
+    } else if (f.followUp === "upcoming") {
+      where.push("next_follow_up > ?");
+      args.push(today);
+    } else if (f.followUp === "any") where.push("next_follow_up IS NOT NULL");
   }
   if (f.clients === "1") where.push("client_since IS NOT NULL");
   else if (f.clients === "0") where.push("client_since IS NULL");
@@ -164,8 +208,8 @@ function leadWhere(f: LeadFilters) {
   const q = (f.q || "").trim().slice(0, 100);
   if (q) {
     const like = `%${q}%`;
-    where.push("(full_name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ? OR detail LIKE ? OR service LIKE ?)");
-    args.push(like, like, like, like, like, like);
+    where.push("(full_name LIKE ? OR email LIKE ? OR phone LIKE ? OR company_name LIKE ? OR detail LIKE ? OR service LIKE ? OR campaign_name LIKE ? OR ad_name LIKE ?)");
+    args.push(like, like, like, like, like, like, like, like);
   }
   return { sql: where.length ? `WHERE ${where.join(" AND ")}` : "", args };
 }
@@ -182,16 +226,22 @@ const toLead = (r: Record<string, unknown>): LeadRow => ({
   detail: String(r.detail ?? ""),
   assignedTo: (r.assigned_to as string) || null,
   assignedUserId: r.assigned_user_id ? Number(r.assigned_user_id) : null,
+  assignedBdmId: r.assigned_bdm_id ? Number(r.assigned_bdm_id) : null,
   clientSince: r.client_since ? new Date(r.client_since as string).toISOString() : null,
   status: ((ENQUIRY_STATUSES as readonly string[]).includes(String(r.status)) ? r.status : "new") as EnquiryStatus,
   projectStatus: String(r.project_status || "Not Started"),
   createdAt: new Date(r.created_at as string).toISOString(),
+  channel: (r.channel as string) || null,
+  campaignName: (r.campaign_name as string) || null,
+  nextFollowUp: r.next_follow_up ? toDateOnly(r.next_follow_up) : null,
+  remarks: r.remarks ? String(r.remarks).slice(0, 300) : null,
 });
 
 /** Every lead from every form (and manual ones), newest first */
 export async function listLeads(f: LeadFilters & { page?: number }) {
   await ensureLeadTables();
   const { sql, args } = leadWhere(f);
+  const order = f.sort === "followUp" ? "ORDER BY next_follow_up IS NULL, next_follow_up ASC, created_at DESC, id DESC" : "ORDER BY created_at DESC, id DESC";
   const page = Math.max(1, Math.floor(f.page || 1));
   const pool = getPool();
   let currentUnion = UNION_SQL;
@@ -239,12 +289,12 @@ export async function listLeads(f: LeadFilters & { page?: number }) {
   let rows: RowDataPacket[];
   try {
     [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM (${currentUnion}) t ${sql} ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+      `SELECT * FROM (${currentUnion}) t ${sql} ${order} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
       args
     );
   } catch {
     [rows] = await pool.query<RowDataPacket[]>(
-      `SELECT * FROM (${UNION_SQL_SAFE}) t ${sql} ORDER BY created_at DESC, id DESC LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
+      `SELECT * FROM (${UNION_SQL_SAFE}) t ${sql} ${order} LIMIT ${PAGE_SIZE} OFFSET ${(page - 1) * PAGE_SIZE}`,
       args
     );
   }
@@ -277,6 +327,19 @@ export async function getLead(source: EnquirySource, id: number): Promise<Enquir
   const lead = toEnquiry(source, r);
   lead.clientBy = r.client_by ? String(r.client_by) : null;
   lead.assignedAt = r.assigned_at ? new Date(r.assigned_at as string).toISOString() : null;
+  lead.campaignName = (r.campaign_name as string) || null;
+  lead.adName = (r.ad_name as string) || null;
+  lead.adPlatform = (r.ad_platform as string) || null;
+  lead.remarks = (r.remarks as string) || null;
+  lead.nextFollowUp = r.next_follow_up ? toDateOnly(r.next_follow_up) : null;
+  lead.assignedBdmId = r.assigned_bdm_id ? Number(r.assigned_bdm_id) : null;
+  const ids = [lead.assignedUserId, lead.assignedBdmId].filter((n): n is number => Boolean(n));
+  if (ids.length) {
+    const [people] = await getPool().query("SELECT id, name, role FROM crm_users WHERE id IN (?)", [ids]).catch(() => [[]] as unknown as [Record<string, unknown>[]]);
+    const byId = new Map((people as Record<string, unknown>[]).map((p) => [Number(p.id), p]));
+    lead.assignedRole = lead.assignedUserId ? String(byId.get(lead.assignedUserId)?.role || "") || null : null;
+    lead.assignedBdmName = lead.assignedBdmId ? String(byId.get(lead.assignedBdmId)?.name || "") || null : null;
+  }
   if (r.assigned_by) {
     const [u] = await getPool().query("SELECT name FROM crm_users WHERE id = ?", [r.assigned_by]).catch(() => [[]] as unknown as [Record<string, unknown>[]]);
     lead.assignedByName = (u as Record<string, unknown>[])[0]?.name ? String((u as Record<string, unknown>[])[0].name) : null;
@@ -366,10 +429,10 @@ export async function exportLeadDetails(f: LeadFilters, keys?: string[]): Promis
 export async function assignedNewCount(userId: number): Promise<number> {
   await ensureLeadTables();
   const sql = (Object.keys(SOURCES) as EnquirySource[])
-    .map((k) => `(SELECT COUNT(*) AS n FROM \`${SOURCES[k].table}\` WHERE assigned_user_id = ? AND status = 'new')`)
+    .map((k) => `(SELECT COUNT(*) AS n FROM \`${SOURCES[k].table}\` WHERE (assigned_user_id = ? OR assigned_bdm_id = ?) AND status IN ('new', 'assigned'))`)
     .join(" UNION ALL ");
   const [rows] = await getPool()
-    .query<RowDataPacket[]>(`SELECT SUM(n) AS n FROM (${sql}) t`, (Object.keys(SOURCES) as EnquirySource[]).map(() => userId))
+    .query<RowDataPacket[]>(`SELECT SUM(n) AS n FROM (${sql}) t`, (Object.keys(SOURCES) as EnquirySource[]).flatMap(() => [userId, userId]))
     .catch(() => [[] as RowDataPacket[]]);
   return Number((rows as RowDataPacket[])[0]?.n || 0);
 }
@@ -639,4 +702,21 @@ export async function dashboardStats() {
   }));
 
   return { perSource, recent, payments };
+}
+
+/** How many leads have a follow-up overdue, today and coming (Follow-ups tabs); a BDM/BDE: only theirs */
+export async function followUpCounts(today: string, ownerId?: number, assignee?: string) {
+  await ensureLeadTables();
+  const base: LeadFilters = { assignedUserId: ownerId, assignee, today };
+  const out: Record<string, number> = { overdue: 0, today: 0, upcoming: 0 };
+  for (const k of Object.keys(out)) {
+    const { sql, args } = leadWhere({ ...base, followUp: k });
+    try {
+      const [rows] = await getPool().query<RowDataPacket[]>(`SELECT COUNT(*) AS n FROM (${UNION_SQL}) t ${sql}`, args);
+      out[k] = Number(rows[0]?.n || 0);
+    } catch {
+      out[k] = 0;
+    }
+  }
+  return out;
 }

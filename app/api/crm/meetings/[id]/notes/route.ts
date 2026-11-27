@@ -1,7 +1,7 @@
 import { getPool } from "@/lib/db";
 import { getUserFor } from "@/lib/crm/auth";
-import { announceNote, canAddMeetingNotes, canSeeMeeting, listMeetingNotes, readNoteDetails } from "@/lib/crm/meetingTeam";
-import { isAdminLike } from "@/lib/crm/auth";
+import { announceNote, canAddMeetingNotes, canSeeMeeting, listMeetingNotes, readNoteDetails, syncLeadFollowUp } from "@/lib/crm/meetingTeam";
+import { isSalesManager } from "@/lib/crm/auth";
 import { logActivity } from "@/lib/crm/activity";
 
 export const dynamic = "force-dynamic";
@@ -105,6 +105,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }).catch(() => {});
   }
   await announceNote(id, user).catch(() => {});
+  await syncLeadFollowUp(id, details.followUpDate, user);
   return Response.json({ ok: true, notes: await listMeetingNotes(id, user) });
 }
 
@@ -120,10 +121,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const [rows] = await getPool().query("SELECT user_id FROM crm_meeting_notes WHERE id = ? AND meeting_id = ?", [noteId, id]);
   const row = (rows as { user_id: number | null }[])[0];
   if (!row) return Response.json({ ok: false, error: "This note was deleted." }, { status: 404 });
-  if (!isAdminLike(user) && Number(row.user_id) !== user.id) return Response.json({ ok: false, error: "Only its author or an Admin changes a note." }, { status: 403 });
+  if (!isSalesManager(user) && Number(row.user_id) !== user.id) return Response.json({ ok: false, error: "Only its author, the Sales Head or an Admin changes a note." }, { status: 403 });
   const note = String(body?.note || "").trim().slice(0, 20000);
   const details = readNoteDetails(body?.details);
   await getPool().query("UPDATE crm_meeting_notes SET note = ?, details = ? WHERE id = ?", [note || null, Object.keys(details).length ? JSON.stringify(details) : null, noteId]);
+  await syncLeadFollowUp(id, details.followUpDate, user);
   return Response.json({ ok: true, notes: await listMeetingNotes(id, user) });
 }
 

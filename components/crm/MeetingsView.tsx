@@ -147,22 +147,26 @@ type MeetingNote = {
 };
 
 /* the structured parts of a meeting note (the server checks the same list) */
-const NOTE_FIELDS: [string, string, "text" | "area" | "date"][] = [
-  ["summary", "Meeting summary", "area"],
+const NOTE_FIELDS: [string, string, "text" | "area" | "date" | "select"][] = [
+  ["summary", "Meeting outcome / summary", "area"],
   ["requirements", "Client requirements", "area"],
+  ["serviceInterest", "Interested services", "text"],
+  ["budget", "Estimated budget", "text"],
+  ["decisionTimeline", "Client's decision-making timeline", "text"],
+  ["conversionProbability", "Probability of conversion", "select"],
   ["discussion", "Discussion points", "area"],
-  ["budget", "Budget discussion", "text"],
-  ["serviceInterest", "Service interest", "text"],
   ["nextSteps", "Next steps", "area"],
-  ["followUpDate", "Follow-up date", "date"],
-  ["remarks", "Additional remarks", "area"],
+  ["followUpDate", "Next follow-up date", "date"],
+  ["remarks", "Remarks", "area"],
 ];
+/* the choices for "Probability of conversion" (the server checks the same list) */
+const PROBABILITY = ["High (75%+)", "Medium (50%)", "Low (25%)", "Very low (under 10%)"];
 
 /* the meeting's status: Scheduled, Rescheduled, Cancelled, then Completed or No Show once set after it */
 function meetingStatus(m: MeetingItem) {
   if (m.view === "canceled") return { label: "Cancelled", cls: "is-off" };
   if (m.outcome === "completed") return { label: "Completed", cls: "is-done" };
-  if (m.outcome === "no_show") return { label: "No Show", cls: "is-noshow" };
+  if (m.outcome === "no_show") return { label: "Client Didn't Attend", cls: "is-noshow" };
   if (m.rescheduleCount > 0) return { label: "Rescheduled", cls: "is-moved" };
   return { label: "Scheduled", cls: "is-on" };
 }
@@ -335,7 +339,7 @@ export default function MeetingsView({
     const j = res ? await res.json().catch(() => null) : null;
     setOutcomeBusy(false);
     if (!res?.ok || !j?.ok) return toast(j?.error || "Couldn't save. Please try again.", "error");
-    toast(outcome === "completed" ? "Marked Completed. The Admins have been told." : outcome === "no_show" ? "Marked No Show" : "Outcome cleared");
+    toast(outcome === "completed" ? "Marked Completed. The Sales Head and the Admins have been told." : outcome === "no_show" ? "Marked: client didn't attend" : "Outcome cleared");
     router.refresh();
   };
 
@@ -713,7 +717,11 @@ export default function MeetingsView({
                         {m.createdByRole ? ` (${roleName(m.createdByRole)})` : ""}
                       </span>
                     )}
-                    {m.assignedBdmName && <span className="crm-cell-sub crm-meet-bdm">BDM: {m.assignedBdmName}</span>}
+                    {m.assignedBdmName ? (
+                      <span className="crm-cell-sub crm-meet-bdm">BDM: {m.assignedBdmName}</span>
+                    ) : m.view !== "canceled" && m.view !== "completed" ? (
+                      <span className="crm-cell-sub crm-meet-pending">Pending BDM allocation</span>
+                    ) : null}
                   </td>
                   <td data-label="Date & time" className="crm-nowrap">
                     <span className={`crm-strong${m.view === "canceled" ? " crm-meet-struck" : ""}`}>{fmtDay(m.startTime)}</span>
@@ -915,7 +923,7 @@ export default function MeetingsView({
                   )}
                   {open.outcome !== "no_show" && (
                     <button type="button" className="crm-act crm-act-ghost crm-act-sm" disabled={outcomeBusy} onClick={() => setOutcome(open.id, "no_show")}>
-                      No Show
+                      Client Didn&apos;t Attend
                     </button>
                   )}
                   {open.outcome && (
@@ -958,6 +966,15 @@ export default function MeetingsView({
                               value={noteDetails[k] || ""}
                               onChange={(e) => setNoteDetails((d) => ({ ...d, [k]: e.target.value }))}
                             />
+                          ) : kind === "select" ? (
+                            <select className="crm-input crm-select" value={noteDetails[k] || ""} onChange={(e) => setNoteDetails((d) => ({ ...d, [k]: e.target.value }))}>
+                              <option value="">Not set</option>
+                              {PROBABILITY.map((p) => (
+                                <option key={p} value={p}>
+                                  {p}
+                                </option>
+                              ))}
+                            </select>
                           ) : (
                             <input
                               className="crm-input"

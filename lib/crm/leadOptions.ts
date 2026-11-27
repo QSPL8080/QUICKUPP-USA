@@ -7,24 +7,77 @@ import { BUDGETS, CONTACT_TIMELINES, INDUSTRIES, SERVICE_FORMS, type ServiceForm
 /*
  * A lead's status. Everything is chosen by hand except Won: a lead becomes Won
  * by itself the moment its first payment comes in (it is then a client), and
- * stays Won. Lost is set by hand only.
+ * stays Won. Some steps also move forward by themselves (see AUTO_STEP):
+ * New → Assigned when it is assigned, → Meeting Scheduled when a meeting is
+ * booked for it, → Meeting Completed when that meeting is marked Completed,
+ * → Proposal Sent when a quotation is sent. Every change is in the lead's
+ * history with who made it and when.
  */
-export const ENQUIRY_STATUSES = ["new", "contacted", "received", "not_received", "scheduled", "cancelled", "rescheduled", "won", "lost"] as const;
+export const ENQUIRY_STATUSES = [
+  "new",
+  "assigned",
+  "contacted",
+  "not_reachable",
+  "interested",
+  "not_interested",
+  "qualified",
+  "meeting_scheduled",
+  "meeting_completed",
+  "proposal_sent",
+  "negotiation",
+  "won",
+  "lost",
+  "on_hold",
+] as const;
 export type EnquiryStatus = (typeof ENQUIRY_STATUSES)[number];
 export const ENQUIRY_STATUS_LABEL: Record<EnquiryStatus, string> = {
   new: "New",
+  assigned: "Assigned",
   contacted: "Contacted",
-  received: "Received",
-  not_received: "Not Received",
-  scheduled: "Scheduled",
-  cancelled: "Cancelled",
-  rescheduled: "Rescheduled",
+  not_reachable: "Not Reachable",
+  interested: "Interested",
+  not_interested: "Not Interested",
+  qualified: "Qualified",
+  meeting_scheduled: "Meeting Scheduled",
+  meeting_completed: "Meeting Completed",
+  proposal_sent: "Proposal Sent",
+  negotiation: "Negotiation",
   won: "Won",
   lost: "Lost",
+  on_hold: "On Hold",
 };
 /** The statuses a team member picks by hand (Won is set only by a payment) */
 export const MANUAL_ENQUIRY_STATUSES = ENQUIRY_STATUSES.filter((s) => s !== "won") as Exclude<EnquiryStatus, "won">[];
 export const isManualStatus = (v: unknown): v is Exclude<EnquiryStatus, "won"> => typeof v === "string" && (MANUAL_ENQUIRY_STATUSES as string[]).includes(v);
+
+/*
+ * How far along the sales path each status is, for the steps the CRM takes by
+ * itself: a lead only ever moves forward that way, and never out of Won, Lost,
+ * Not Interested or On Hold (those are a person's call).
+ */
+const STEP: Partial<Record<EnquiryStatus, number>> = {
+  new: 0,
+  assigned: 1,
+  contacted: 2,
+  not_reachable: 2,
+  interested: 3,
+  qualified: 4,
+  meeting_scheduled: 5,
+  meeting_completed: 6,
+  proposal_sent: 7,
+  negotiation: 8,
+};
+/** The status a lead moves to by itself, or null when it stays as it is */
+export function AUTO_STEP(current: string, target: EnquiryStatus): EnquiryStatus | null {
+  const from = STEP[current as EnquiryStatus];
+  const to = STEP[target];
+  if (from === undefined || to === undefined) return null;
+  return to > from ? target : null;
+}
+/** Statuses that count as "contacted" and beyond, "interested" and beyond, "qualified" and beyond (reports) */
+export const CONTACTED_PLUS: readonly EnquiryStatus[] = ["contacted", "interested", "not_interested", "qualified", "meeting_scheduled", "meeting_completed", "proposal_sent", "negotiation", "won", "lost", "on_hold"];
+export const INTERESTED_PLUS: readonly EnquiryStatus[] = ["interested", "qualified", "meeting_scheduled", "meeting_completed", "proposal_sent", "negotiation", "won"];
+export const QUALIFIED_PLUS: readonly EnquiryStatus[] = ["qualified", "meeting_scheduled", "meeting_completed", "proposal_sent", "negotiation", "won"];
 
 export const PROJECT_STATUSES = [
   "Not Started",
@@ -87,7 +140,7 @@ export const LEAD_SERVICES = (Object.keys(SERVICE_FORMS) as ServiceFormKey[]).ma
   value: SERVICE_FORMS[k].label,
   options: SERVICE_FORMS[k].options as readonly string[],
 }));
-export const LEAD_CHANNELS = ["Website", "Manual", "Meta"] as const;
+export const LEAD_CHANNELS = ["Website", "Manual", "Meta", "Google"] as const;
 export const LEAD_BUDGETS = BUDGETS.map((b) => b.value);
 export const LEAD_TIMELINES = CONTACT_TIMELINES;
 export const LEAD_INDUSTRIES = INDUSTRIES;

@@ -11,6 +11,7 @@ import { actorOf } from "@/lib/crm/activity";
 import { leadHistory, leadSnapshot, logLeadChanges, logLeadCreated } from "@/lib/crm/leadActivity";
 import type { RowDataPacket } from "mysql2/promise";
 import { errCode } from "@/lib/err";
+import { findDuplicates } from "@/lib/crm/duplicates";
 
 const unauthorized = () => Response.json({ ok: false, error: "Please sign in again." }, { status: 401 });
 const invalid = () => Response.json({ ok: false, error: "Invalid request." }, { status: 400 });
@@ -35,7 +36,7 @@ export async function GET(request: Request) {
   const lead = await getLead(source, id);
   if (!lead) return Response.json({ ok: false, error: "This lead was deleted." }, { status: 404 });
   // a BDM/BDE opens only the leads assigned to them
-  if (leadPermsFor(user).ownOnly && lead.assignedUserId !== user.id) return notYours();
+  if (leadPermsFor(user).ownOnly && lead.assignedUserId !== user.id && lead.assignedBdmId !== user.id) return notYours();
 
   const pool = getPool();
 
@@ -114,11 +115,11 @@ export async function GET(request: Request) {
     leadId: r.lead_id,
   }));
 
-  const { activity, audit } = await leadHistory(source, id, lead);
+  const [{ activity, audit }, duplicates] = await Promise.all([leadHistory(source, id, lead), findDuplicates(lead.email, lead.phone, { source, id })]);
 
   // BDMs and BDEs don't see payments
   const perms = leadPermsFor(user);
-  return Response.json({ ok: true, lead, attachments, paymentLinks: perms.ownOnly ? [] : paymentLinks, activity, audit });
+  return Response.json({ ok: true, lead, attachments, paymentLinks: perms.ownOnly ? [] : paymentLinks, activity, audit, duplicates });
 }
 
 /* POST → add a lead by hand (Admins and the Super Admin) */
@@ -132,6 +133,16 @@ export async function POST(request: Request) {
   const result = validateManualLead(body);
   if (!result.ok) return Response.json({ ok: false, errors: result.errors }, { status: 400 });
   const d = result.data;
+  // duplicate check: a lead with the same email or phone already exists → ask first (the form sends allowDuplicate to add it anyway)
+  if (!body.allowDuplicate) {
+    const dups = await findDuplicates(d.email, d.phone, undefined, 5);
+    if (dups.length) {
+      return Response.json(
+        { ok: false, duplicate: true, duplicates: dups, error: `A lead with this ${dups[0].match === "phone" ? "phone number" : dups[0].match === "email" ? "email" : "email and phone"} already exists: ${dups[0].code} ${dups[0].name}.` },
+        { status: 409 }
+      );
+    }
+  }
   // Admins pick a BDM/BDE (or nobody); a lead a BDM/BDE adds is theirs. The person
   // adding the lead is not otherwise assumed to be the assignee.
   let assigneeId: number | null = null;
@@ -154,6 +165,12 @@ export async function POST(request: Request) {
       d.channel, assignedTo, assigneeId, d.notes, d.status, d.projectStatus || "Not Started", user.id]
   );
   const newId = (res as { insertId: number }).insertId;
+  // the sales fields the form may send (campaign, ad, remarks, next follow-up)
+  const opt = (v: unknown, n: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, n) : null);
+  const follow = typeof body.nextFollowUp === "string" && /^\d{4}-\d{2}-\d{2}$/.test(body.nextFollowUp) ? body.nextFollowUp : null;
+  await getPool()
+    .query("UPDATE manual_leads SET campaign_name = ?, ad_name = ?, remarks = ?, next_follow_up = ? WHERE id = ?", [opt(body.campaignName, 190), opt(body.adName, 190), opt(body.remarks, 5000), follow, newId])
+    .catch(() => {});
   await logLeadCreated(newId, actorOf(user), assignedTo || "", d.channel || "Manual");
   if (assigneeId) await assignmentChanged("manual", newId, null, assigneeId, user);
   return Response.json({ ok: true, id: newId });

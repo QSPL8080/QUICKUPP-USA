@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { leadPermsFor, requireArea } from "@/lib/crm/auth";
+import { actionAllowed, canAccess, leadPermsFor, requireArea } from "@/lib/crm/auth";
+import { duplicateKeys } from "@/lib/crm/duplicates";
 import { listLeads } from "@/lib/crm/data";
 import { listAssignees } from "@/lib/crm/users";
 import { ENQUIRY_STATUSES, ENQUIRY_STATUS_LABEL } from "@/lib/crm/leadOptions";
@@ -8,7 +9,24 @@ import AddLeadButton from "@/components/crm/AddLeadButton";
 import { PageHead, Pager } from "@/components/crm/ListTools";
 import { monthPeriod, viewerTimeZone } from "@/lib/crm/crmTime";
 
-type Props = { searchParams: Promise<{ q?: string; source?: string; status?: string; projectStatus?: string; channel?: string; from?: string; to?: string; page?: string; new?: string; open?: string; clients?: string }> };
+type Props = {
+  searchParams: Promise<{
+    q?: string;
+    source?: string;
+    status?: string;
+    projectStatus?: string;
+    channel?: string;
+    from?: string;
+    to?: string;
+    page?: string;
+    new?: string;
+    open?: string;
+    clients?: string;
+    assignee?: string;
+    followUp?: string;
+  }>;
+};
+const FOLLOW_UPS = ["overdue", "today", "upcoming", "any"];
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -26,12 +44,21 @@ export default async function EnquiriesPage({ searchParams }: Props) {
     from: DATE_RE.test(sp.from || "") ? (sp.from as string) : "",
     to: DATE_RE.test(sp.to || "") ? (sp.to as string) : "",
     clients: sp.clients === "1" || sp.clients === "0" ? sp.clients : "",
+    // who it is assigned to (not for a BDM/BDE, who only see their own) and the next follow-up
+    assignee: !perms.ownOnly && (sp.assignee === "none" || /^\d+$/.test(sp.assignee || "")) ? (sp.assignee as string) : "",
+    followUp: FOLLOW_UPS.includes(sp.followUp || "") ? (sp.followUp as string) : "",
   };
   const tz = await viewerTimeZone();
-  const [data, assignees] = await Promise.all([
-    listLeads({ ...f, assignedUserId: perms.ownOnly ? user.id : undefined, tz, page: Number(sp.page) || 1 }),
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: tz });
+  const [data, assignees, team] = await Promise.all([
+    listLeads({ ...f, assignedUserId: perms.ownOnly ? user.id : undefined, tz, today, page: Number(sp.page) || 1 }),
     perms.assign ? listAssignees() : Promise.resolve([]),
+    perms.ownOnly ? Promise.resolve([]) : listAssignees(),
   ]);
+  // the "Duplicate" tag: leads on this page whose email or phone another lead also has
+  const dups = await duplicateKeys(data.items);
+  for (const r of data.items) r.duplicate = dups.has(r.key);
+  const quotes = { view: canAccess(user, "quotations"), edit: canAccess(user, "quotations") && actionAllowed(user, "quotations", "add") };
 
   // month links: the month shown in the date filter (or this month), and the ones either side
   const period = monthPeriod(f.from, f.to, tz);
@@ -45,6 +72,8 @@ export default async function EnquiriesPage({ searchParams }: Props) {
     if (f.projectStatus) p.set("projectStatus", f.projectStatus);
     if (f.channel) p.set("channel", f.channel);
     if (f.clients) p.set("clients", f.clients);
+    if (f.assignee) p.set("assignee", f.assignee);
+    if (f.followUp) p.set("followUp", f.followUp);
     p.set("from", r.from);
     p.set("to", r.to);
     return `?${p.toString()}`;
@@ -52,7 +81,7 @@ export default async function EnquiriesPage({ searchParams }: Props) {
   const monthLabel = period.label;
 
   const exportHref = `/api/crm/enquiries/export?${new URLSearchParams(Object.entries(f).filter(([, v]) => v) as [string, string][]).toString()}`;
-  const filtered = Boolean(f.q || f.source || f.status || f.channel || f.from || f.to || f.clients);
+  const filtered = Boolean(f.q || f.source || f.status || f.channel || f.from || f.to || f.clients || f.assignee || f.followUp);
 
   const sourceHref = (s: string) => {
     const p = new URLSearchParams();
@@ -64,6 +93,8 @@ export default async function EnquiriesPage({ searchParams }: Props) {
     if (f.from) p.set("from", f.from);
     if (f.to) p.set("to", f.to);
     if (f.clients) p.set("clients", f.clients);
+    if (f.assignee) p.set("assignee", f.assignee);
+    if (f.followUp) p.set("followUp", f.followUp);
     const qs = p.toString();
     return qs ? `?${qs}` : "/crm/enquiries";
   };
@@ -170,7 +201,26 @@ export default async function EnquiriesPage({ searchParams }: Props) {
           <option value="">All channels</option>
           <option value="Website">Website</option>
           <option value="Manual">Manual</option>
-          <option value="Meta">Meta</option>
+          <option value="Meta">Meta Ads</option>
+          <option value="Google">Google Ads</option>
+        </select>
+        {!perms.ownOnly && (
+          <select className="crm-input crm-select" name="assignee" defaultValue={f.assignee} aria-label="Assigned to">
+            <option value="">Anyone (assigned or not)</option>
+            <option value="none">Not assigned yet</option>
+            {team.map((t) => (
+              <option key={t.id} value={String(t.id)}>
+                {t.name} ({t.role === "bdm" ? "BDM" : "BDE"})
+              </option>
+            ))}
+          </select>
+        )}
+        <select className="crm-input crm-select" name="followUp" defaultValue={f.followUp} aria-label="Next follow-up">
+          <option value="">Any follow-up</option>
+          <option value="overdue">Follow-up overdue</option>
+          <option value="today">Follow up today</option>
+          <option value="upcoming">Follow-up upcoming</option>
+          <option value="any">Has a follow-up date</option>
         </select>
         <select className="crm-input crm-select" name="clients" defaultValue={f.clients} aria-label="Clients">
           <option value="">Leads and clients</option>
@@ -222,8 +272,9 @@ export default async function EnquiriesPage({ searchParams }: Props) {
           currentUser={user}
           openNew={sp.new === "1" && perms.add}
           openKey={sp.open || ""}
+          quotes={quotes}
         />
-        <Pager {...data} q={f.q} status={f.status} extra={{ source: f.source, channel: f.channel, from: f.from, to: f.to, clients: f.clients }} />
+        <Pager {...data} q={f.q} status={f.status} extra={{ source: f.source, channel: f.channel, from: f.from, to: f.to, clients: f.clients, assignee: f.assignee, followUp: f.followUp }} />
       </div>
     </>
   );

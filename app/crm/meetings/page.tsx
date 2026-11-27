@@ -4,10 +4,12 @@ import { listAssignees } from "@/lib/crm/users";
 import { listMeetings, meetingCounts, meetingsVersion, MEETING_STATUSES, MEETING_STATUS_LABEL, syncMeetings, type SyncResult } from "@/lib/crm/calendly";
 import MeetingsView from "@/components/crm/MeetingsView";
 import { PageHead, Pager } from "@/components/crm/ListTools";
+import BdmAvailability from "@/components/crm/BdmAvailability";
+import { bdmAvailability } from "@/lib/crm/bdmAvailability";
 
 export const dynamic = "force-dynamic";
 
-type Props = { searchParams: Promise<{ q?: string; status?: string; when?: string; page?: string; open?: string }> };
+type Props = { searchParams: Promise<{ q?: string; status?: string; when?: string; page?: string; open?: string; allocation?: string; bdm?: string }> };
 
 export default async function MeetingsPage({ searchParams }: Props) {
   const user = await requireArea("meetings");
@@ -19,27 +21,33 @@ export default async function MeetingsPage({ searchParams }: Props) {
     q: sp.q || "",
     status: (MEETING_STATUSES as readonly string[]).includes(sp.status || "") ? (sp.status as string) : "",
     when: sp.when === "upcoming" || sp.when === "past" ? sp.when : "",
+    // Pending BDM allocation (coming meetings with no BDM), and one BDM's meetings (Sales Head, Admins, Viewers)
+    allocation: !perms.ownOnly && (sp.allocation === "pending" || sp.allocation === "assigned") ? sp.allocation : "",
+    bdm: !perms.ownOnly && /^\d+$/.test(sp.bdm || "") ? (sp.bdm as string) : "",
   };
+  const showLoad = !perms.ownOnly && (perms.assign || user.role === "viewer");
   // bring in what changed in Calendly first (never wait on Calendly for long)
   const sync: SyncResult = await Promise.race([
     syncMeetings({ maxAgeMs: 5_000 }),
     new Promise<SyncResult>((r) => setTimeout(() => r({ ok: true, configured: true }), 7000)),
   ]);
-  const [data, version, counts, bdms] = await Promise.all([
-    listMeetings({ ...f, visibleTo, page: Number(sp.page) || 1 }),
+  const [data, version, counts, bdms, load] = await Promise.all([
+    listMeetings({ ...f, bdm: f.bdm ? Number(f.bdm) : undefined, visibleTo, page: Number(sp.page) || 1 }),
     meetingsVersion().catch(() => ""),
     meetingCounts(visibleTo),
     perms.assign ? listAssignees(["bdm"]) : Promise.resolve([]),
+    showLoad ? bdmAvailability() : Promise.resolve([]),
   ]);
   const chipHref = (status: string) => {
     const q = new URLSearchParams();
     if (f.q) q.set("q", f.q);
     if (f.when) q.set("when", f.when);
     if (status) q.set("status", status);
+    if (f.bdm) q.set("bdm", f.bdm);
     const s = q.toString();
     return s ? `?${s}` : "?";
   };
-  const filtered = Boolean(f.q || f.status || f.when);
+  const filtered = Boolean(f.q || f.status || f.when || f.allocation || f.bdm);
 
   return (
     <>
@@ -70,6 +78,8 @@ export default async function MeetingsPage({ searchParams }: Props) {
         </p>
       )}
 
+      {showLoad && <BdmAvailability initial={load} canChange={perms.assign} pending={counts.pending || 0} />}
+
       <nav className="crm-meet-chips" aria-label="Meeting status">
         {[["", "All", counts.total], ...MEETING_STATUSES.map((k) => [k, MEETING_STATUS_LABEL[k], counts[k]])].map(([k, label, n]) => (
           <Link key={String(k)} href={chipHref(String(k))} className={`crm-meet-chip${f.status === k ? " is-on" : ""}`} aria-current={f.status === k ? "page" : undefined}>
@@ -77,6 +87,12 @@ export default async function MeetingsPage({ searchParams }: Props) {
             <span className="crm-meet-chip-n">{n}</span>
           </Link>
         ))}
+        {!perms.ownOnly && (
+          <Link href="?allocation=pending" className={`crm-meet-chip crm-meet-chip-pending${f.allocation === "pending" ? " is-on" : ""}`} aria-current={f.allocation === "pending" ? "page" : undefined}>
+            Pending BDM allocation
+            <span className="crm-meet-chip-n">{counts.pending || 0}</span>
+          </Link>
+        )}
       </nav>
 
       <form className="crm-filters" method="get">
@@ -92,6 +108,23 @@ export default async function MeetingsPage({ searchParams }: Props) {
           <option value="upcoming">Upcoming</option>
           <option value="past">Past</option>
         </select>
+        {!perms.ownOnly && (
+          <select className="crm-input crm-select" name="allocation" defaultValue={f.allocation} aria-label="BDM allocation">
+            <option value="">Any BDM allocation</option>
+            <option value="pending">Pending BDM allocation</option>
+            <option value="assigned">Assigned to a BDM</option>
+          </select>
+        )}
+        {!perms.ownOnly && load.length > 0 && (
+          <select className="crm-input crm-select" name="bdm" defaultValue={f.bdm} aria-label="BDM">
+            <option value="">All BDMs</option>
+            {load.map((b) => (
+              <option key={b.id} value={String(b.id)}>
+                {b.name}
+              </option>
+            ))}
+          </select>
+        )}
         <select className="crm-input crm-select" name="status" defaultValue={f.status} aria-label="Status">
           <option value="">All statuses</option>
           {MEETING_STATUSES.map((s) => (
@@ -119,7 +152,7 @@ export default async function MeetingsPage({ searchParams }: Props) {
           bdms={bdms.map((b) => ({ id: b.id, name: b.name }))}
           openId={Number(sp.open) || undefined}
         />
-        <Pager {...data} q={f.q} status={f.status} extra={{ when: f.when }} />
+        <Pager {...data} q={f.q} status={f.status} extra={{ when: f.when, allocation: f.allocation, bdm: f.bdm }} />
       </div>
     </>
   );

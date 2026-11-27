@@ -6,7 +6,7 @@ import { cookies } from "next/headers";
 import { dashboardStats } from "@/lib/crm/data";
 import { newApplicationCount } from "@/lib/crm/applications";
 import { notificationsForRole } from "@/lib/crm/notifications";
-import { assignedNewCount } from "@/lib/crm/data";
+import { assignedNewCount, followUpCounts } from "@/lib/crm/data";
 import { trashCount } from "@/lib/crm/trash";
 import NotifyCenter from "@/components/crm/NotifyCenter";
 import TableFit from "@/components/crm/TableFit";
@@ -28,18 +28,22 @@ export default async function CrmLayout({ children }: { children: React.ReactNod
   // each role gets the counts and alerts for its own tabs (see lib/crm/roles and lib/crm/notifications):
   // all new leads for Admins and Viewers, a BDM/BDE's own new leads, applications for those with Careers
   const sales = isSalesRole(user);
-  const [{ perSource }, applications, notifications, ownNew, trash] = await Promise.all([
+  const zoneForCounts = await viewerTimeZone();
+  const todayHere = new Date().toLocaleDateString("en-CA", { timeZone: zoneForCounts });
+  const [{ perSource }, applications, notifications, ownNew, trash, followUps] = await Promise.all([
     canAccess(user, "dashboard") ? dashboardStats() : { perSource: [] as { fresh: number }[] },
     canAccess(user, "applications") ? newApplicationCount() : 0,
     notificationsForRole(user.id, user.role),
     sales ? assignedNewCount(user.id) : 0,
     canAccess(user, "trash") ? trashCount() : 0,
+    // overdue follow-ups: a BDM/BDE their own, the others everyone's
+    canAccess(user, "followups") ? followUpCounts(todayHere, sales ? user.id : undefined).catch(() => ({ overdue: 0 })) : { overdue: 0 },
   ]);
   const zone = await viewerTimeZone();
   const viewOnly = isViewOnly(user);
   // the left menu hidden or shown on laptops and desktops, as this user left it (SideToggle)
   const sideClosed = (await cookies()).get(`crm_side_u${user.id}`)?.value === "closed";
-  const newCounts = { leads: sales ? ownNew : perSource.reduce((a, s) => a + s.fresh, 0), applications, trash };
+  const newCounts = { leads: sales ? ownNew : perSource.reduce((a, s) => a + s.fresh, 0), applications, trash, followups: followUps.overdue || 0 };
   return (
     <div className={`crm-root${viewOnly ? " crm-viewonly" : ""}${sideClosed ? " crm-side-closed" : ""}`}>
       <ViewOnlyProvider viewOnly={viewOnly}>

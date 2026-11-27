@@ -2,15 +2,17 @@ import "server-only";
 import type { RowDataPacket } from "mysql2/promise";
 import { getPool } from "@/lib/db";
 import { addAlerts, adminMembers, emailTeam, membersById, type TeamMember } from "@/lib/crm/alerts";
-import { enquiryCode, isEnquirySource } from "@/lib/crm/leadOptions";
+import { ENQUIRY_STATUS_LABEL, SOURCE_LABEL, enquiryCode, isEnquirySource, type EnquirySource, type EnquiryStatus } from "@/lib/crm/leadOptions";
+import { SOURCES } from "@/lib/crm/data";
 
 /*
  * Timed team emails, checked every 5 minutes while the server runs:
  *  - Meeting reminder: about an hour before a meeting starts, the BDM taking it
  *    and the team member who scheduled it (nobody yet: the Admins and the Super Admin)
- *  - Follow-up overdue: the morning after a meeting note's follow-up date has
- *    passed, the person who wrote the note and the BDM taking the meeting
- *    (nobody: the Admins and the Super Admin)
+ *  - Follow-up overdue: the day after a lead's next follow-up date has passed
+ *    (set on the lead, or copied from the meeting notes), its BDE/assignee and
+ *    its BDM; for a meeting not tied to a lead, the note's writer and the BDM
+ *    taking the meeting (nobody: the Sales Head, the Admins and the Super Admin)
  * Each email and CRM notification goes out once: crm_sent_reminders keeps a key
  * for each one sent (a rescheduled meeting or a new follow-up date gets a new key,
  * so it is reminded again). Set TEAM_REMINDERS=off to switch these off.
@@ -127,7 +129,7 @@ async function followUpReminders() {
     `SELECT n.id, n.meeting_id, n.user_id, n.user_name, n.details, m.event_name, m.invitee_name, m.invitee_email, m.invitee_phone,
             m.assigned_bdm_id, m.lead_source, m.lead_id
        FROM crm_meeting_notes n JOIN crm_meetings m ON m.id = n.meeting_id
-      WHERE m.deleted_at IS NULL AND n.details LIKE '%followUpDate%'
+      WHERE m.deleted_at IS NULL AND m.lead_id IS NULL AND n.details LIKE '%followUpDate%'
       ORDER BY n.id DESC`
   );
   const seenMeetings = new Set<number>();
@@ -175,6 +177,53 @@ async function followUpReminders() {
   }
 }
 
+/* the leads whose next follow-up date has passed (not Won, Lost or Not Interested) */
+async function leadFollowUpReminders() {
+  const today = todayIst();
+  const oldest = todayIst(-FOLLOW_UP_WINDOW_DAYS);
+  for (const source of Object.keys(SOURCES) as EnquirySource[]) {
+    const [rows] = await getPool()
+      .query<RowDataPacket[]>(
+        `SELECT id, full_name, email, phone, company_name, status, remarks, assigned_user_id, assigned_bdm_id, DATE_FORMAT(next_follow_up, '%Y-%m-%d') AS due
+           FROM \`${SOURCES[source].table}\`
+          WHERE next_follow_up < ? AND next_follow_up >= ? AND status NOT IN ('won', 'lost', 'not_interested')`,
+        [today, oldest]
+      )
+      .catch(() => [[] as RowDataPacket[]]);
+    for (const l of rows) {
+      const id = Number(l.id);
+      const due = String(l.due);
+      if (!(await claim(`followup-lead:${source}:${id}:${due}`, "follow_up_overdue"))) continue;
+      const to = await peopleOr([l.assigned_user_id, l.assigned_bdm_id]);
+      if (!to.length) continue;
+      const name = String(l.full_name || "a lead");
+      const href = `/crm/enquiries?open=${encodeURIComponent(`${source}:${id}`)}`;
+      await addAlerts(
+        to.map((t) => t.id),
+        { kind: "follow_up_overdue", title: `Follow-up overdue: ${name}`, sub: `${enquiryCode(source, id)} · was due ${prettyDate(due)}`, href }
+      );
+      await emailTeam(to, {
+        subject: `Follow-up overdue: ${name} | Quickupp CRM`,
+        tag: "FOLLOW-UP OVERDUE",
+        color: "#dc2626",
+        heading: `The follow-up with ${name} is overdue`,
+        intro: "The lead's next follow-up date has passed. Contact the client, then set the next follow-up date on the lead.",
+        rows: [
+          ["Lead", `${enquiryCode(source, id)} · ${SOURCE_LABEL[source]}`],
+          ["Client", name],
+          ["Company", String(l.company_name || "")],
+          ["Email", String(l.email || "")],
+          ["Phone", String(l.phone || "")],
+          ["Status", ENQUIRY_STATUS_LABEL[l.status as EnquiryStatus] || String(l.status || "")],
+          ["Follow-up date", prettyDate(due)],
+          ["Remarks", String(l.remarks || "").slice(0, 600)],
+        ],
+        cta: { label: "Open the lead", href },
+      });
+    }
+  }
+}
+
 /* ---------------------------------------------------------------- the 5-minute run */
 
 declare global {
@@ -189,6 +238,7 @@ export async function runTeamRemindersOnce() {
     await ensureTable();
     await meetingReminders().catch((err) => console.error("[team reminders] meeting reminders failed:", err));
     await followUpReminders().catch((err) => console.error("[team reminders] follow-up reminders failed:", err));
+    await leadFollowUpReminders().catch((err) => console.error("[team reminders] lead follow-up reminders failed:", err));
   } finally {
     globalThis.__qsTeamReminderBusy = false;
   }

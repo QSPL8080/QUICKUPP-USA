@@ -1,7 +1,10 @@
 import "server-only";
 import { getPool } from "@/lib/db";
 import { EMAIL_LOGO_SRC, escapeHtml, sendMail } from "@/lib/mailer";
-import { isAdminLike, isSalesRole, roleName, type CrmUser } from "@/lib/crm/auth";
+import { isSalesManager, isSalesRole, roleName, type CrmUser } from "@/lib/crm/auth";
+import { setLeadBdm } from "@/lib/crm/leadAccess";
+import { autoStepLead } from "@/lib/crm/leadStatus";
+import { SOURCES } from "@/lib/crm/data";
 import { addAlerts, adminMembers, emailTeam, membersById } from "@/lib/crm/alerts";
 import { isEnquirySource } from "@/lib/crm/leadOptions";
 import { logActivity } from "@/lib/crm/activity";
@@ -63,9 +66,9 @@ export async function canSeeMeeting(user: Pick<CrmUser, "id" | "role">, id: numb
   return Boolean(m && (m.created_by === user.id || m.assigned_bdm_id === user.id));
 }
 
-/** Whether this user may change this meeting (edit, reschedule, cancel, notes): Admins, or the BDM/BDE whose meeting it is */
+/** Whether this user may change this meeting (edit, reschedule, cancel, notes): Admins, the Sales Head, or the BDM/BDE whose meeting it is */
 export async function canWorkOnMeeting(user: Pick<CrmUser, "id" | "role">, id: number) {
-  if (isAdminLike(user)) return true;
+  if (isSalesManager(user)) return true;
   if (!isSalesRole(user)) return false;
   return canSeeMeeting(user, id);
 }
@@ -113,6 +116,8 @@ export async function announceScheduled(id: number, user: U, opts: { emailClient
   try {
     const m = await basics(id);
     if (!m) return;
+    // the lead the meeting is for moves to Meeting Scheduled
+    if (m.lead_source && m.lead_id) await autoStepLead(m.lead_source, m.lead_id, "meeting_scheduled", { type: "user", user }, "a meeting was booked");
     if (isSalesRole(user)) {
       const admins = await adminMembers();
       const who = `${user.name} (${roleName(user.role)})`;
@@ -284,8 +289,13 @@ export async function assignMeetingBdm(id: number, bdmId: number | null, by: U):
       cta: { label: "Open Meetings", href: "/crm/meetings" },
     });
   }
+  // the lead the meeting is for: this BDM now handles it (contribution kept: the BDE stays its assignee)
+  if (bdm && m.lead_source && m.lead_id && isEnquirySource(m.lead_source)) {
+    await setLeadBdm(m.lead_source, Number(m.lead_id), bdm.id, by, "the meeting was assigned to them").catch((err) => console.error("[meetings] lead BDM not set:", err));
+  }
   await logActivity({
     entity: "lead",
+    ...(m.lead_source ? { source: m.lead_source } : {}),
     id: Number(m.lead_id) || id,
     action: "meeting_assigned",
     text: bdm
@@ -300,15 +310,19 @@ export async function assignMeetingBdm(id: number, bdmId: number | null, by: U):
 
 /** The structured parts of a meeting note (all optional) */
 export const NOTE_FIELDS = [
-  ["summary", "Meeting summary"],
+  ["summary", "Meeting outcome / summary"],
   ["requirements", "Client requirements"],
+  ["serviceInterest", "Interested services"],
+  ["budget", "Estimated budget"],
+  ["decisionTimeline", "Client's decision-making timeline"],
+  ["conversionProbability", "Probability of conversion"],
   ["discussion", "Discussion points"],
-  ["budget", "Budget discussion"],
-  ["serviceInterest", "Service interest"],
   ["nextSteps", "Next steps"],
-  ["followUpDate", "Follow-up date"],
-  ["remarks", "Additional remarks"],
+  ["followUpDate", "Next follow-up date"],
+  ["remarks", "Remarks"],
 ] as const;
+/** "Probability of conversion": one of these (the meeting note form offers the same list) */
+export const PROBABILITY = ["High (75%+)", "Medium (50%)", "Low (25%)", "Very low (under 10%)"];
 export type NoteDetails = Partial<Record<(typeof NOTE_FIELDS)[number][0], string>>;
 
 export function readNoteDetails(raw: unknown): NoteDetails {
@@ -320,7 +334,7 @@ export function readNoteDetails(raw: unknown): NoteDetails {
   for (const [k] of NOTE_FIELDS) {
     const v = typeof o?.[k] === "string" ? (o[k] as string).trim() : "";
     if (!v) continue;
-    out[k] = k === "followUpDate" ? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "") : v.slice(0, 5000);
+    out[k] = k === "followUpDate" ? (/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "") : k === "conversionProbability" ? (PROBABILITY.includes(v) ? v : "") : v.slice(0, 5000);
     if (!out[k]) delete out[k];
   }
   return out;
@@ -372,7 +386,7 @@ export async function listMeetingNotes(meetingId: number, viewer?: Pick<CrmUser,
  * taking the meeting (or a BDM who scheduled it). A BDE doesn't, by default.
  */
 export async function canAddMeetingNotes(user: Pick<CrmUser, "id" | "role">, id: number) {
-  if (isAdminLike(user)) return true;
+  if (isSalesManager(user)) return true;
   if (user.role !== "bdm") return false;
   const m = await basics(id);
   return Boolean(m && (m.assigned_bdm_id === user.id || m.created_by === user.id));
@@ -403,6 +417,7 @@ export async function setMeetingOutcome(id: number, outcome: "completed" | "no_s
       }
     );
     await emailMeetingCompleted(m, admins, by);
+    if (m.lead_source && m.lead_id) await autoStepLead(m.lead_source, m.lead_id, "meeting_completed", { type: "user", user: by }, "the meeting was completed");
   }
   return { ok: true };
 }
@@ -451,7 +466,9 @@ async function emailMeetingCompleted(m: Basics, admins: Awaited<ReturnType<typeo
       ["Summary", clip(d.summary || n?.note)],
       ["Client requirements", clip(d.requirements)],
       ["Service interest", clip(d.serviceInterest)],
-      ["Budget", clip(d.budget)],
+      ["Estimated budget", clip(d.budget)],
+      ["Decision timeline", clip(d.decisionTimeline)],
+      ["Probability of conversion", d.conversionProbability || ""],
       ["Next steps", clip(d.nextSteps)],
       ["Follow-up date", d.followUpDate || ""],
       ["Remarks", clip(d.remarks)],
@@ -485,4 +502,33 @@ export async function announceNote(meetingId: number, user: U) {
       href: meetingHref(meetingId),
     }
   );
+}
+
+/**
+ * A meeting note with a follow-up date: the lead the meeting is for gets it as
+ * its next follow-up (shown in Follow-ups, and reminded when it passes).
+ * Never throws.
+ */
+export async function syncLeadFollowUp(meetingId: number, followUpDate: string | undefined, by: U) {
+  if (!followUpDate || !/^\d{4}-\d{2}-\d{2}$/.test(followUpDate)) return;
+  try {
+    const m = await basics(meetingId);
+    if (!m || !m.lead_id || !isEnquirySource(m.lead_source)) return;
+    const table = SOURCES[m.lead_source].table;
+    const [res] = await getPool().query(`UPDATE \`${table}\` SET next_follow_up = ? WHERE id = ? AND (next_follow_up IS NULL OR next_follow_up <> ?)`, [followUpDate, m.lead_id, followUpDate]);
+    if (Number((res as { affectedRows?: number }).affectedRows || 0) > 0) {
+      await logActivity({
+        entity: "lead",
+        source: m.lead_source,
+        id: Number(m.lead_id),
+        action: "updated",
+        field: "nextFollowUp",
+        newValue: followUpDate,
+        text: `Next follow-up date set to ${followUpDate} (from the meeting notes)`,
+        actor: { type: "user", user: by },
+      });
+    }
+  } catch (err) {
+    console.error("[meetings] follow-up date not copied to the lead:", err);
+  }
 }

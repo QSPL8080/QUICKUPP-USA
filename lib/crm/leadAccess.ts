@@ -5,6 +5,8 @@ import { SOURCE_LABEL, enquiryCode } from "@/lib/crm/leadOptions";
 import { audit } from "@/lib/crm/audit";
 import { isSalesRole, roleName, type CrmUser } from "@/lib/crm/auth";
 import { addAlerts, emailTeam, membersById, type TeamMember } from "@/lib/crm/alerts";
+import { logActivity, actorOf } from "@/lib/crm/activity";
+import { autoStepLead } from "@/lib/crm/leadStatus";
 
 /*
  * Who may open a lead, and the alert a BDM/BDE gets when a lead is assigned
@@ -22,10 +24,62 @@ export async function leadAssigneeId(source: EnquirySource, id: number): Promise
   return r.assigned_user_id ? Number(r.assigned_user_id) : null;
 }
 
-/** Whether this user may open (and, with edit rights, change) this lead */
+/** The BDM handling a lead (meetings, quotation, closing): null when none */
+export async function leadBdmId(source: EnquirySource, id: number): Promise<number | null> {
+  const [rows] = await getPool()
+    .query(`SELECT assigned_bdm_id FROM \`${SOURCES[source].table}\` WHERE id = ?`, [id])
+    .catch(() => [[]] as unknown as [Record<string, unknown>[]]);
+  const v = (rows as Record<string, unknown>[])[0]?.assigned_bdm_id;
+  return v ? Number(v) : null;
+}
+
+/** Whether this user may open (and, with edit rights, change) this lead: a BDM/BDE only theirs (assigned to them, or theirs as the BDM) */
 export async function canOpenLead(user: Pick<CrmUser, "id" | "role">, source: EnquirySource, id: number) {
   if (!isSalesRole(user)) return true;
-  return (await leadAssigneeId(source, id)) === user.id;
+  if ((await leadAssigneeId(source, id)) === user.id) return true;
+  return (await leadBdmId(source, id)) === user.id;
+}
+
+/**
+ * Sets the BDM handling a lead (from the lead, or when a meeting for the lead is
+ * given to a BDM): saved, in the lead's history, in the audit log, and the new
+ * BDM is told (CRM notification and email). Nothing happens when it is the same BDM.
+ */
+export async function setLeadBdm(source: EnquirySource, id: number, bdmId: number | null, by: Pick<CrmUser, "id" | "name" | "role">, why = "") {
+  const previous = await leadBdmId(source, id);
+  if ((previous ?? null) === (bdmId ?? null)) return false;
+  const table = SOURCES[source].table;
+  await getPool().query(`UPDATE \`${table}\` SET assigned_bdm_id = ? WHERE id = ?`, [bdmId, id]);
+  const [next, before] = await Promise.all([bdmId ? membersById([bdmId]) : Promise.resolve([]), previous ? membersById([previous]) : Promise.resolve([])]);
+  const nextName = next[0]?.name || "";
+  const prevName = before[0]?.name || "";
+  await logActivity({
+    entity: "lead",
+    source,
+    id,
+    action: "bdm",
+    field: "assignedBdm",
+    oldValue: prevName || null,
+    newValue: nextName || null,
+    text: nextName ? (prevName ? `BDM changed from ${prevName} to ${nextName}` : `BDM ${nextName} now handles the lead`) + (why ? ` (${why})` : "") : `BDM ${prevName} removed from the lead`,
+    actor: actorOf(by),
+  });
+  await audit(by, "assign_lead", "lead", `${source}:${id}`, `${enquiryCode(source, id)} BDM: ${prevName || "nobody"} → ${nextName || "nobody"}`, {
+    before: { assignedBdmId: previous },
+    after: { assignedBdmId: bdmId },
+  });
+  if (next[0] && next[0].id !== by.id) {
+    const [row] = await getPool()
+      .query(`SELECT full_name, email, phone, company_name FROM \`${table}\` WHERE id = ?`, [id])
+      .catch(() => [[]] as unknown as [Record<string, unknown>[]]);
+    const r = (row as Record<string, unknown>[])[0] || {};
+    await notifyLeadAssigned(
+      { source, id, name: String(r.full_name || ""), email: (r.email as string) || null, phone: (r.phone as string) || null, company: (r.company_name as string) || null },
+      next[0],
+      by
+    );
+  }
+  return true;
 }
 
 export const leadHref = (source: string, id: number) => `/crm/enquiries?open=${encodeURIComponent(`${source}:${id}`)}`;
@@ -131,6 +185,13 @@ export async function recordLeadAssignment(lead: LeadInfo, previousId: number | 
     });
     if (nextMember && nextMember.id !== by.id) await notifyLeadAssigned(lead, nextMember, by);
     if (previous[0] && previous[0].id !== nextId) await notifyLeadMoved(lead, previous[0], nextMember, by);
+    if (nextMember) {
+      // a lead given straight to a BDM: that BDM also handles it as the BDM
+      if (nextMember.role === "bdm" && !(await leadBdmId(lead.source, lead.id))) {
+        await pool.query(`UPDATE \`${table}\` SET assigned_bdm_id = ? WHERE id = ?`, [nextMember.id, lead.id]).catch(() => {});
+      }
+      await autoStepLead(lead.source, lead.id, "assigned", actorOf(by as Pick<CrmUser, "id" | "name" | "role">), `assigned to ${nextMember.name}`);
+    }
   } catch (err) {
     console.error("[enquiries] could not record the assignment:", err);
   }

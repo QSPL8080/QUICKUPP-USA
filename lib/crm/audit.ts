@@ -21,6 +21,9 @@ export type AuditAction =
   | "document_upload"
   | "document_download"
   | "document_delete"
+  | "quotation"
+  | "permission_change"
+  | "bdm_availability"
   | "view";
 
 type Actor = { id?: number | null; name?: string | null; role?: string | null } | null | undefined;

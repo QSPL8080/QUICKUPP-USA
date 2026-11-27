@@ -10,6 +10,7 @@ import MetaPixelPageView from "@/components/MetaPixelPageView";
 import ButtonTone from "@/components/ButtonTone";
 import PayNowModal from "@/components/PayNowModal";
 import DynamicEmailModal from "@/components/DynamicEmailModal";
+import AdTracking from "@/components/AdTracking";
 
 /* Google Tag Manager container for this website */
 const GTM_ID = "GTM-KDJV786R";
@@ -256,6 +257,7 @@ fbq('track', 'PageView');`,
         <ButtonTone />
         <PayNowModal />
         <DynamicEmailModal />
+        <AdTracking />
       </body>
     </html>
   );

@@ -36,6 +36,7 @@ type Feeds = { leads: boolean; payments: boolean; applications: boolean };
  *  - SEO: nothing; HR: job applications
  *  - BDM / BDE: only their personal alerts (their leads and meetings)
  *  - Accountant: payments
+ *  - Sales Head: new leads and payments
  *  - Super Admin, Admin, Viewer: new leads, payments and applications
  */
 const FEEDS: Record<string, Feeds> = {
@@ -44,6 +45,7 @@ const FEEDS: Record<string, Feeds> = {
   bdm: { leads: false, payments: false, applications: false },
   bde: { leads: false, payments: false, applications: false },
   accountant: { leads: false, payments: true, applications: false },
+  sales_head: { leads: true, payments: true, applications: false },
 };
 const ALL_FEEDS: Feeds = { leads: true, payments: true, applications: true };
 
@@ -103,6 +105,8 @@ const ALERT_LABEL: Record<string, string> = {
   payment_link_created: "PAYMENT LINK CREATED",
   meeting_reminder: "MEETING REMINDER",
   follow_up_overdue: "FOLLOW-UP OVERDUE",
+  quotation_approved: "QUOTATION APPROVED",
+  quotation_status: "QUOTATION UPDATE",
 };
 
 const money = (extra: string) => {

@@ -528,14 +528,15 @@ export async function meetingCounts(visibleTo?: number): Promise<Record<string, 
               SUM(status = 'scheduled' AND (reschedule_count IS NULL OR reschedule_count = 0) AND end_time >= UTC_TIMESTAMP()) AS upcoming,
               SUM(status <> 'canceled' AND reschedule_count > 0 AND end_time >= UTC_TIMESTAMP()) AS rescheduled,
               SUM(status <> 'canceled' AND end_time < UTC_TIMESTAMP()) AS completed,
-              SUM(status = 'canceled') AS canceled
+              SUM(status = 'canceled') AS canceled,
+              SUM(assigned_bdm_id IS NULL AND status <> 'canceled' AND end_time >= UTC_TIMESTAMP()) AS pending
          FROM crm_meetings WHERE deleted_at IS NULL${own.sql}`,
       own.args
     );
     const r = (rows as Record<string, unknown>[])[0] || {};
-    return Object.fromEntries(["total", "upcoming", "rescheduled", "completed", "canceled"].map((k) => [k, Number(r[k] || 0)]));
+    return Object.fromEntries(["total", "upcoming", "rescheduled", "completed", "canceled", "pending"].map((k) => [k, Number(r[k] || 0)]));
   } catch {
-    return { total: 0, upcoming: 0, rescheduled: 0, completed: 0, canceled: 0 };
+    return { total: 0, upcoming: 0, rescheduled: 0, completed: 0, canceled: 0, pending: 0 };
   }
 }
 
@@ -605,9 +606,16 @@ const json = <T,>(v: unknown, fallback: T): T => {
 };
 
 /* all: every matching meeting on one page (the CSV export); ids: only these */
-export async function listMeetings(opts: { q?: string; status?: string; when?: string; page?: number; all?: boolean; ids?: number[]; visibleTo?: number }) {
+export async function listMeetings(opts: { q?: string; status?: string; when?: string; page?: number; all?: boolean; ids?: number[]; visibleTo?: number; allocation?: string; bdm?: number }) {
   const where = ["deleted_at IS NULL"];
   const args: (string | number)[] = [];
+  // Pending BDM allocation: coming meetings nobody has been given yet; or one BDM's meetings
+  if (opts.allocation === "pending") where.push("assigned_bdm_id IS NULL AND status <> 'canceled' AND end_time >= UTC_TIMESTAMP()");
+  else if (opts.allocation === "assigned") where.push("assigned_bdm_id IS NOT NULL");
+  if (opts.bdm) {
+    where.push("assigned_bdm_id = ?");
+    args.push(opts.bdm);
+  }
   if (opts.visibleTo) {
     where.push("(created_by = ? OR assigned_bdm_id = ?)");
     args.push(opts.visibleTo, opts.visibleTo);

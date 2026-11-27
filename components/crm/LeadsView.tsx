@@ -24,6 +24,8 @@ import ActivityTimeline, { fmtWhen, sameEntries, type ActivityEntry } from "@/co
 import { whatsAppNumber } from "@/lib/payMessages";
 import { useViewOnly } from "@/components/crm/ViewOnly";
 import { leadPermsFor, roleName, type LeadPerms } from "@/lib/crm/roles";
+import LeadSalesCard, { type DuplicateItem } from "@/components/crm/LeadSalesCard";
+import LeadQuotations from "@/components/crm/LeadQuotations";
 
 /* a BDM or BDE a lead can be assigned to */
 export type LeadAssignee = { id: number; name: string; role: string };
@@ -107,6 +109,10 @@ type LeadForm = {
   notes: string;
   status: EnquiryStatus;
   projectStatus: string;
+  campaignName: string;
+  adName: string;
+  remarks: string;
+  nextFollowUp: string;
 };
 
 const blankForm = (): LeadForm => ({
@@ -127,6 +133,10 @@ const blankForm = (): LeadForm => ({
   notes: "",
   status: "new",
   projectStatus: "Not Started",
+  campaignName: "",
+  adName: "",
+  remarks: "",
+  nextFollowUp: "",
 });
 
 const formFrom = (l: EnquiryRow): LeadForm => ({
@@ -147,6 +157,10 @@ const formFrom = (l: EnquiryRow): LeadForm => ({
   notes: l.message || "",
   status: l.status,
   projectStatus: l.projectStatus || "Not Started",
+  campaignName: l.campaignName || "",
+  adName: l.adName || "",
+  remarks: l.remarks || "",
+  nextFollowUp: l.nextFollowUp || "",
 });
 
 /* the lead's status: picked by hand, except Won, which only a payment sets (and which then stays) */
@@ -229,6 +243,19 @@ function AssigneeSelect({
   );
 }
 
+/* the next follow-up date, red once it has passed */
+function FollowUpTag({ date }: { date: string }) {
+  const d = new Date();
+  const today = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const state = date < today ? "overdue" : date === today ? "today" : "upcoming";
+  const label = new Date(`${date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  return (
+    <span className={`crm-cell-sub crm-fu-inline crm-fu-${state}`} suppressHydrationWarning>
+      {state === "overdue" ? `Follow-up overdue (${label})` : state === "today" ? "Follow up today" : `Follow up ${label}`}
+    </span>
+  );
+}
+
 export default function LeadsView({
   rows,
   offset,
@@ -237,6 +264,7 @@ export default function LeadsView({
   currentUser,
   openNew,
   openKey,
+  quotes,
 }: {
   rows: LeadRow[];
   offset: number;
@@ -247,9 +275,11 @@ export default function LeadsView({
   openNew?: boolean;
   /** "source:id": opens that lead's details (links in alerts and emails) */
   openKey?: string;
+  /** quotations on the lead: see them, and add / change them */
+  quotes?: { view: boolean; edit: boolean };
 }) {
   const router = useRouter();
-  const { ask, toast } = useFeedback();
+  const { ask, toast, confirm } = useFeedback();
   const viewOnly = useViewOnly();
   const perms = permsIn || leadPermsFor({ role: currentUser?.role || "viewer" });
   const team = assignees;
@@ -273,6 +303,8 @@ export default function LeadsView({
 
   /* ---- Payment Links State ---- */
   const [paymentLinks, setPaymentLinks] = useState<LeadPaymentLinkItem[]>([]);
+  /* ---- other leads with the same email or phone ---- */
+  const [duplicates, setDuplicates] = useState<DuplicateItem[]>([]);
 
   /* ---- details ---- */
   const show = async (r: LeadRow) => {
@@ -291,6 +323,7 @@ export default function LeadsView({
     setPaymentLinks(json.paymentLinks || []);
     setActivity(Array.isArray(json.activity) ? json.activity : []);
     setAudit(json.audit || null);
+    setDuplicates(Array.isArray(json.duplicates) ? json.duplicates : []);
   };
 
   /* reload the open lead (details, files, links and history) right after a change */
@@ -307,6 +340,7 @@ export default function LeadsView({
     if (Array.isArray(data.paymentLinks)) setPaymentLinks(data.paymentLinks);
     if (Array.isArray(data.activity)) setActivity((cur) => (sameEntries(cur, data.activity) ? cur : data.activity));
     if (data.audit) setAudit(data.audit);
+    if (Array.isArray(data.duplicates)) setDuplicates(data.duplicates);
   };
 
   /* ---- Polling: Keep specific lead, attachments, & payment links live and in-sync ---- */
@@ -527,7 +561,7 @@ export default function LeadsView({
     return was ? { ...rest, ...assignee, id, source } : { ...rest, ...assignee };
   };
 
-  const save = async (e: React.FormEvent) => {
+  const save = async (e: React.FormEvent, allowDuplicate = false) => {
     e.preventDefault();
     setBusy(true);
     setErrors({});
@@ -535,13 +569,31 @@ export default function LeadsView({
     const isNew = editing === "new";
     const editSource = !isNew ? (editing as EnquiryRow).source : undefined;
     const editId = !isNew ? (editing as EnquiryRow).id : undefined;
+    const payload = leadPayload(isNew ? null : (editing as EnquiryRow), editId, editSource);
     const res = await fetch("/api/crm/enquiries", {
       method: isNew ? "POST" : "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(leadPayload(isNew ? null : (editing as EnquiryRow), editId, editSource)),
+      body: JSON.stringify(isNew && allowDuplicate ? { ...payload, allowDuplicate: true } : payload),
     }).catch(() => null);
     setBusy(false);
     const json = res ? await res.json().catch(() => ({})) : {};
+    // a lead with the same email or phone already exists: say which, and add it only if asked to
+    if (isNew && res?.status === 409 && json.duplicate) {
+      const list = (json.duplicates as DuplicateItem[] | undefined) || [];
+      const go = await confirm({
+        title: "This lead may already exist",
+        message: (
+          <>
+            <span>{json.error}</span>
+            {list.length > 1 && <span style={{ display: "block", marginTop: 6 }}>{list.length} leads match: {list.map((d) => d.code).join(", ")}.</span>}
+            <span style={{ display: "block", marginTop: 6 }}>Add it anyway as a new lead?</span>
+          </>
+        ),
+        confirmLabel: "Add anyway",
+      });
+      if (go) await save(e, true);
+      return;
+    }
     if (!res?.ok || !json.ok) {
       if (json.errors) setErrors(json.errors);
       else setFormError(json.error || "Couldn't save the lead. Please try again.");
@@ -664,7 +716,15 @@ export default function LeadsView({
                         Converted to Client
                       </span>
                     )}
+                    {r.duplicate && (
+                      <span className="crm-dup-tag" title="Another lead has the same email or phone number">
+                        Duplicate
+                      </span>
+                    )}
                     {r.company && <span className="crm-cell-sub">{r.company}</span>}
+                    {r.nextFollowUp && r.status !== "won" && r.status !== "lost" && (
+                      <FollowUpTag date={r.nextFollowUp} />
+                    )}
                     {/* shown here when the Email and Phone columns are folded away (narrower screens) */}
                     <span className="crm-lead-contact-inline">
                       {r.email && <span className="crm-cell-sub">{r.email}</span>}
@@ -953,6 +1013,26 @@ export default function LeadsView({
                 <div className="crm-mgmt-val">{open.status === "won" ? "Won" : open.status === "lost" ? "Lost" : "Open"}</div>
               </div>
             </div>
+
+            {/* who works the lead, campaign / ad, next follow-up, remarks; and possible duplicates */}
+            <LeadSalesCard
+              lead={open}
+              duplicates={duplicates}
+              bdms={team.filter((t) => t.role === "bdm")}
+              canEdit={perms.edit && !viewOnly}
+              canAssign={perms.assign && !viewOnly}
+              onSaved={() => refreshOpen(open.source, open.id)}
+            />
+
+            {/* quotations shared with the client (Sent / Approved / Rejected / Revision Required) */}
+            {quotes?.view && (
+              <LeadQuotations
+                key={`${open.source}:${open.id}`}
+                lead={{ source: open.source, id: open.id, name: open.name, email: open.email, company: open.company, service: open.service }}
+                canEdit={quotes.edit && !viewOnly}
+                onChanged={() => refreshOpen(open.source, open.id)}
+              />
+            )}
 
             {/* Enquiry → Meeting → Payment → Client: a lead that has paid shows its client record */}
             {open.clientSince && (
@@ -1551,6 +1631,26 @@ export default function LeadsView({
                   <span className="crm-label">Assigned to</span>
                   <input className="crm-input" value={editing === "new" && perms.ownOnly ? currentUser?.name || "" : form.assignedTo || "Not assigned"} readOnly disabled />
                 </label>
+              )}
+              {editing === "new" && (
+                <>
+                  <label className="crm-field">
+                    <span className="crm-label">Campaign name</span>
+                    <input className="crm-input" value={form.campaignName} onChange={set("campaignName")} maxLength={190} placeholder="Optional" />
+                  </label>
+                  <label className="crm-field">
+                    <span className="crm-label">Ad name</span>
+                    <input className="crm-input" value={form.adName} onChange={set("adName")} maxLength={190} placeholder="Optional" />
+                  </label>
+                  <label className="crm-field">
+                    <span className="crm-label">Next follow-up date</span>
+                    <input className="crm-input" type="date" value={form.nextFollowUp} onChange={set("nextFollowUp")} />
+                  </label>
+                  <label className="crm-field crm-span-3">
+                    <span className="crm-label">Remarks</span>
+                    <textarea className="crm-input crm-textarea" rows={2} value={form.remarks} onChange={set("remarks")} placeholder="Optional" />
+                  </label>
+                </>
               )}
               <label className="crm-field crm-span-3">
                 <span className="crm-label">Notes &amp; requirements</span>

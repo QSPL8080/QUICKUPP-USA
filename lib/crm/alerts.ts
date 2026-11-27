@@ -24,7 +24,9 @@ export type AlertKind =
   | "balance_paid"
   | "payment_link_created"
   | "meeting_reminder"
-  | "follow_up_overdue";
+  | "follow_up_overdue"
+  | "quotation_approved"
+  | "quotation_status";
 
 export type TeamMember = { id: number; name: string; email: string; role: string };
 
@@ -39,10 +41,10 @@ export async function membersById(ids: number[]): Promise<TeamMember[]> {
   return (rows as TeamMember[]).map((r) => ({ id: Number(r.id), name: String(r.name), email: String(r.email || ""), role: String(r.role) }));
 }
 
-/** The Super Admin and every active Admin */
+/** The Super Admin, every active Admin and every active Sales Head (the people who run the sales team) */
 export async function adminMembers(): Promise<TeamMember[]> {
   const [rows] = await getPool().query(
-    "SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin') AND is_active = 1 AND deleted_at IS NULL"
+    "SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin', 'sales_head') AND is_active = 1 AND deleted_at IS NULL"
   );
   return (rows as TeamMember[]).map((r) => ({ id: Number(r.id), name: String(r.name), email: String(r.email || ""), role: String(r.role) }));
 }

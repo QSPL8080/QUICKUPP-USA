@@ -16,6 +16,8 @@ const asRole = (r: string): AssignableRole => ((ASSIGNABLE_ROLES as readonly str
 /* what each role does, under the Role picker */
 const ROLE_HELP: Record<AssignableRole, string> = {
   admin: "Can do everything in every tab, Team & Users included. Deletes go to the Bin, where only the Super Admin restores them or removes them for good.",
+  sales_head:
+    "Runs the sales team: sees every lead and meeting, assigns leads to BDEs or BDMs and meetings to BDMs, marks BDMs available or away, works on quotations, makes and shares payment links, and sees the sales reports. Can't delete anything or open Team & Users.",
   bdm: "Sees only the enquiries assigned to them and the meetings they schedule or are assigned to; schedules meetings and adds meeting notes. Gets an email and a CRM alert for every lead or meeting assigned to them.",
   bde: "Sees only the enquiries assigned to them and the meetings they schedule; schedules meetings for their leads. Gets an email and a CRM alert for every lead assigned to them.",
   accountant: "Works in Payments (payment links, payments, receipts) and Clients, including uploading quotations and NDAs; looks at enquiries without changing them.",
@@ -165,7 +167,7 @@ export default function UsersView({ users, meId, meRole }: { users: TeamUser[]; 
     <>
       <PageHead
         title="Team & Users"
-        sub="Add team members (Admin, BDM, BDE, Accountant, Viewer, SEO, HR), change names, usernames, emails, roles or passwords, and activate, deactivate or delete accounts. Changes to an account are emailed to info@quickuppsoftech.us."
+        sub="Add team members (Admin, Sales Head, BDM, BDE, Accountant, Viewer, SEO, HR), change names, usernames, emails, roles or passwords, and activate, deactivate or delete accounts. Changes to an account are emailed to info@quickuppsoftech.us."
       >
         {!readOnly && <a href="/api/crm/users/export" className="crm-act crm-act-ghost">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

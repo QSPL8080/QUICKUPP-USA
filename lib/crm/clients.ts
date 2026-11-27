@@ -21,7 +21,7 @@ const PAID = ["paid", "partially_paid"];
 /** The Admins, the Super Admin and the Accountants: who hears about payments and new clients */
 async function financeTeam() {
   const [rows] = await getPool()
-    .query<RowDataPacket[]>("SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin', 'accountant') AND is_active = 1 AND deleted_at IS NULL")
+    .query<RowDataPacket[]>("SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin', 'sales_head', 'accountant') AND is_active = 1 AND deleted_at IS NULL")
     .catch(() => [[] as RowDataPacket[]]);
   return rows.map((r) => ({ id: Number(r.id), name: String(r.name), role: String(r.role) }));
 }

@@ -2,6 +2,7 @@ import "server-only";
 import { getPool } from "@/lib/db";
 import { SOURCES } from "@/lib/crm/data";
 import { ENQUIRY_STATUS_LABEL, SOURCE_LABEL, type EnquirySource, type EnquiryStatus } from "@/lib/crm/leadOptions";
+import { tagLeadFromAd } from "@/lib/crm/adTracking";
 import { diffActivities, listActivity, logMany, roleLabel, type ActivityInput, type ActivityItem, type Actor, type FieldDef } from "@/lib/crm/activity";
 
 /* Activity history for leads (all sources): snapshots, comparisons, and the details panel */
@@ -23,9 +24,15 @@ export type LeadSnapshot = {
   assignedTo: string;
   status: string;
   projectStatus: string;
+  campaignName: string;
+  adName: string;
+  remarks: string;
+  nextFollowUp: string;
 };
 
 const s = (v: unknown) => (v === null || v === undefined ? "" : String(v));
+const dateOnly = (v: unknown) =>
+  v instanceof Date ? `${v.getFullYear()}-${String(v.getMonth() + 1).padStart(2, "0")}-${String(v.getDate()).padStart(2, "0")}` : String(v).slice(0, 10);
 
 /** The editable fields of a lead as stored right now (null when it doesn't exist) */
 export async function leadSnapshot(source: EnquirySource, id: number): Promise<LeadSnapshot | null> {
@@ -50,6 +57,10 @@ export async function leadSnapshot(source: EnquirySource, id: number): Promise<L
       assignedTo: s(r.assigned_to),
       status: s(r.status),
       projectStatus: s(r.project_status) || "Not Started",
+      campaignName: s(r.campaign_name),
+      adName: s(r.ad_name),
+      remarks: s(r.remarks),
+      nextFollowUp: r.next_follow_up ? dateOnly(r.next_follow_up) : "",
     };
   } catch {
     return null;
@@ -70,6 +81,10 @@ const FIELDS: FieldDef<LeadSnapshot>[] = [
   { key: "timeline", label: "Timeline" },
   { key: "channel", label: "Lead channel" },
   { key: "notes", label: "Notes" },
+  { key: "campaignName", label: "Campaign name" },
+  { key: "adName", label: "Ad name" },
+  { key: "remarks", label: "Remarks" },
+  { key: "nextFollowUp", label: "Next follow-up date" },
 ];
 
 const statusText = (v: string) => ENQUIRY_STATUS_LABEL[v as EnquiryStatus] || v || "—";
@@ -140,6 +155,8 @@ const formNameOf = (source: EnquirySource) =>
 
 export async function logLeadReceived(source: EnquirySource, id: number, sourcePage?: string | null) {
   const formName = formNameOf(source);
+  // the ad campaign the visitor came from, if any (utm / gclid / fbclid, kept by components/AdTracking)
+  await tagLeadFromAd(source, id);
   await logMany([
     {
       entity: "lead",

@@ -4,7 +4,8 @@ import { promisify } from "node:util";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { getPool } from "@/lib/db";
-import { canAccess, homeFor, type CrmArea, type CrmRole } from "@/lib/crm/roles";
+import { canAccess, homeFor, type CrmArea, type CrmRole, type PermOverrides } from "@/lib/crm/roles";
+import { overridesFor } from "@/lib/crm/permissions";
 
 /*
  * CRM sign-in. Passwords are stored as scrypt hashes; a signed-in browser
@@ -21,7 +22,8 @@ export const IDLE_MINUTES = 15;
 const MAX_SESSION_HOURS = 12;
 
 export type { CrmRole } from "@/lib/crm/roles";
-export type CrmUser = { id: number; name: string; username: string; email: string; role: CrmRole };
+/** perm: what the Super Admin changed for this role (Permissions page); empty when nothing */
+export type CrmUser = { id: number; name: string; username: string; email: string; role: CrmRole; perm?: PermOverrides };
 
 export async function hashPassword(password: string): Promise<string> {
   const salt = randomBytes(16);
@@ -101,7 +103,9 @@ export async function getCurrentUser(): Promise<CrmUser | null> {
     [hash]
   );
   const row = (rows as CrmUser[])[0];
-  return row ? { id: Number(row.id), name: row.name, username: row.username || "", email: row.email, role: row.role } : null;
+  if (!row) return null;
+  const perm = row.role === "super_admin" ? {} : await overridesFor(row.role);
+  return { id: Number(row.id), name: row.name, username: row.username || "", email: row.email, role: row.role, perm };
 }
 
 /** For CRM pages: the signed-in user, or a redirect to /login. */
@@ -126,7 +130,9 @@ export {
   ASSIGNABLE_ROLES,
   roleName,
   isAdminLike,
+  isSalesManager,
   isSalesRole,
+  actionAllowed,
   canEditLeads,
   canDelete,
   deletesForGood,
@@ -135,7 +141,7 @@ export {
   leadPermsFor,
   meetingPermsFor,
 } from "@/lib/crm/roles";
-export type { CrmArea, AssignableRole, LeadPerms, MeetingPerms } from "@/lib/crm/roles";
+export type { CrmArea, AssignableRole, LeadPerms, MeetingPerms, PermOverrides, PermAction } from "@/lib/crm/roles";
 
 /** For CRM pages: the signed-in user, sent to their own start page if this area isn't theirs */
 export async function requireArea(area: CrmArea): Promise<CrmUser> {

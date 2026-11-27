@@ -3,7 +3,7 @@ import type { RowDataPacket } from "mysql2/promise";
 import { getPool } from "@/lib/db";
 import { payLinkUrl } from "@/lib/siteUrl";
 import { SOURCE_LABEL, enquiryCode, isEnquirySource } from "@/lib/crm/leadOptions";
-import { leadAssigneeId } from "@/lib/crm/leadAccess";
+import { leadAssigneeId, leadBdmId } from "@/lib/crm/leadAccess";
 import { addAlerts, emailTeam, membersById, type AlertKind, type TeamMember } from "@/lib/crm/alerts";
 import { roleName } from "@/lib/crm/roles";
 
@@ -14,7 +14,7 @@ import { roleName } from "@/lib/crm/roles";
  *
  * Who hears about it is read from the database each time (nothing is hardcoded):
  *  - the Super Admin, every active Admin and every active Accountant
- *  - the BDM/BDE the lead is assigned to, when the payment belongs to a lead
+ *  - the lead's BDE/assignee and its BDM, when the payment belongs to a lead
  * The person who did the action is never emailed about their own action.
  * Viewers, SEO and HR never get these emails.
  */
@@ -26,20 +26,19 @@ type PayTable = "payment_links" | "payments";
 export async function financeMembers(): Promise<TeamMember[]> {
   const [rows] = await getPool()
     .query<RowDataPacket[]>(
-      "SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin', 'accountant') AND is_active = 1 AND deleted_at IS NULL"
+      "SELECT id, name, email, role FROM crm_users WHERE role IN ('super_admin', 'admin', 'sales_head', 'accountant') AND is_active = 1 AND deleted_at IS NULL"
     )
     .catch(() => [[] as RowDataPacket[]]);
   return rows.map((r) => ({ id: Number(r.id), name: String(r.name), email: String(r.email || ""), role: String(r.role) }));
 }
 
-/** The BDM/BDE a lead is assigned to (null when nobody, or the lead is unknown) */
-async function leadOwner(source: unknown, id: unknown): Promise<TeamMember | null> {
+/** The people working a lead: the BDE/BDM it is assigned to and its BDM (none when nobody, or the lead is unknown) */
+async function leadOwners(source: unknown, id: unknown): Promise<TeamMember[]> {
   const leadId = Number(id);
-  if (!isEnquirySource(source) || !Number.isInteger(leadId) || leadId < 1) return null;
-  const ownerId = await leadAssigneeId(source, leadId).catch(() => null);
-  if (!ownerId) return null;
-  const [m] = await membersById([ownerId]);
-  return m || null;
+  if (!isEnquirySource(source) || !Number.isInteger(leadId) || leadId < 1) return [];
+  const [assignee, bdm] = await Promise.all([leadAssigneeId(source, leadId).catch(() => null), leadBdmId(source, leadId).catch(() => null)]);
+  const ids = [assignee, bdm].filter((n): n is number => Boolean(n));
+  return ids.length ? membersById(ids) : [];
 }
 
 /** One list without repeats, leaving out the given account */
@@ -88,8 +87,8 @@ export async function notifyPaymentLinkCreated(table: PayTable, id: number, by: 
     if (!r) return;
     const cur = String(r.currency || "USD");
     const order = String(r.invoice_number || `#${id}`);
-    const owner = await leadOwner(r.lead_source, r.lead_id);
-    const to = uniqueExcept([...(await financeMembers()), owner], by.id);
+    const owners = await leadOwners(r.lead_source, r.lead_id);
+    const to = uniqueExcept([...(await financeMembers()), ...owners], by.id);
     if (!to.length) return;
     const client = String(r.client_name || "Client");
     const code = r.lead_id && isEnquirySource(r.lead_source) ? enquiryCode(r.lead_source, r.lead_id) : "";
@@ -145,10 +144,11 @@ export async function emailPaymentReceived(
     if (!r) return;
     const cur = String(r.currency || "USD");
     const order = String(r.invoice_number || `#${id}`);
-    const owner = await leadOwner(r.lead_source, r.lead_id);
+    const owners = await leadOwners(r.lead_source, r.lead_id);
     const finance = await financeMembers();
-    if (owner && !finance.some((f) => f.id === owner.id)) await addAlerts([owner.id], alert);
-    const to = uniqueExcept([...finance, owner]);
+    const extra = owners.filter((o) => !finance.some((f) => f.id === o.id)).map((o) => o.id);
+    if (extra.length) await addAlerts(extra, alert);
+    const to = uniqueExcept([...finance, ...owners]);
     if (!to.length) return;
     const client = String(r.client_name || "Client");
     const code = r.lead_id && isEnquirySource(r.lead_source) ? enquiryCode(r.lead_source, r.lead_id) : "";

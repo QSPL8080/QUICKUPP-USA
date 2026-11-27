@@ -5,9 +5,9 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import "@/app/crm/crm-more.css";
 import { SideHide } from "@/components/crm/SideToggle";
-import { canAccess, roleName, type CrmRole } from "@/lib/crm/roles";
+import { canAccess, roleName, type CrmRole, type PermOverrides } from "@/lib/crm/roles";
 
-type NavUser = { id: number; name: string; email: string; role: CrmRole };
+type NavUser = { id: number; name: string; email: string; role: CrmRole; perm?: PermOverrides };
 
 const I = {
   dashboard: "M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z",
@@ -23,6 +23,11 @@ const I = {
   menu: "M4 6h16M4 12h16M4 18h16",
   chevron: "M6 9l6 6 6-6",
   site: "M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3",
+  quotes: "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6M8 13h8M8 17h5",
+  followups: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
+  reports: "M3 3v18h18M7 15l4-4 3 3 5-6",
+  audit: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+  perms: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
 };
 
 const Icon = ({ d }: { d: string }) => (
@@ -94,10 +99,25 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
             </Link>
           )}
 
+          {can("followups") && (
+            <Link href="/crm/follow-ups" className={`crm-nav-link${on("/crm/follow-ups") ? " is-on" : ""}`}>
+              <Icon d={I.followups} />
+              <span>{user.role === "bdm" || user.role === "bde" ? "My Follow-ups" : "Follow-ups"}</span>
+              {badge("followups")}
+            </Link>
+          )}
+
           {can("meetings") && (
             <Link href="/crm/meetings" className={`crm-nav-link${on("/crm/meetings") ? " is-on" : ""}`}>
               <Icon d={I.meetings} />
               <span>Calendly Meetings</span>
+            </Link>
+          )}
+
+          {can("quotations") && (
+            <Link href="/crm/quotations" className={`crm-nav-link${on("/crm/quotations") ? " is-on" : ""}`}>
+              <Icon d={I.quotes} />
+              <span>Quotations</span>
             </Link>
           )}
 
@@ -139,6 +159,13 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
             </Link>
           )}
 
+          {can("reports") && (
+            <Link href="/crm/reports" className={`crm-nav-link${on("/crm/reports") ? " is-on" : ""}`}>
+              <Icon d={I.reports} />
+              <span>Reports</span>
+            </Link>
+          )}
+
           {can("blogs") && (
             <Link href="/crm/blogs" className={`crm-nav-link${on("/crm/blogs") ? " is-on" : ""}`}>
               <Icon d={I.blogs} />
@@ -174,6 +201,20 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
             <Link href="/crm/users" className={`crm-nav-link${on("/crm/users") ? " is-on" : ""}`}>
               <Icon d={I.users} />
               <span>Team &amp; Users</span>
+            </Link>
+          )}
+
+          {can("permissions") && (
+            <Link href="/crm/permissions" className={`crm-nav-link${on("/crm/permissions") ? " is-on" : ""}`}>
+              <Icon d={I.perms} />
+              <span>Permissions</span>
+            </Link>
+          )}
+
+          {can("audit") && (
+            <Link href="/crm/audit" className={`crm-nav-link${on("/crm/audit") ? " is-on" : ""}`}>
+              <Icon d={I.audit} />
+              <span>Audit Log</span>
             </Link>
           )}
 

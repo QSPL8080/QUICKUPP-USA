@@ -6,6 +6,7 @@ import { APPLICATION_STATUS_LABEL, type ApplicationStatus } from "@/lib/applicat
 import { PAYMENT_STATUS_LABEL, money } from "@/lib/crm/format";
 import { PageHead } from "@/components/crm/ListTools";
 import { ColumnChart, PointList, RankList, Ring, StackBar } from "@/components/crm/DashCharts";
+import { AccountantDashboard, BdeDashboard, BdmDashboard, SalesHeadDashboard, SalesSection } from "@/components/crm/RoleDashboards";
 
 /*
  * CRM Dashboard: one view of the whole CRM — leads, project progress,
@@ -14,16 +15,21 @@ import { ColumnChart, PointList, RankList, Ring, StackBar } from "@/components/c
 
 const LEAD_COLORS: Record<string, string> = {
   new: "#6366f1",
+  assigned: "#818cf8",
   contacted: "#f59e0b",
-  received: "#0ea5e9",
-  not_received: "#f97316",
-  scheduled: "#8b5cf6",
-  cancelled: "#94a3b8",
-  rescheduled: "#06b6d4",
+  not_reachable: "#f97316",
+  interested: "#0ea5e9",
+  not_interested: "#94a3b8",
+  qualified: "#14b8a6",
+  meeting_scheduled: "#8b5cf6",
+  meeting_completed: "#7c3aed",
+  proposal_sent: "#06b6d4",
+  negotiation: "#eab308",
   won: "#10b981",
   lost: "#ef4444",
+  on_hold: "#64748b",
 };
-const CHANNEL_COLORS: Record<string, string> = { Website: "#4f46e5", Manual: "#0ea5e9", Meta: "#a855f7" };
+const CHANNEL_COLORS: Record<string, string> = { Website: "#4f46e5", Manual: "#0ea5e9", Meta: "#a855f7", Google: "#ea4335" };
 /* a colour per form and per project status, for the dashboard's point lists */
 const POINT_COLORS = ["#4f46e5", "#0ea5e9", "#a855f7", "#10b981", "#f59e0b", "#ef4444", "#14b8a6", "#64748b"];
 const PROJECT_COLORS: Record<string, string> = {
@@ -69,8 +75,14 @@ function monthRange(key: string) {
   return `from=${from}&to=${to}`;
 }
 
-export default async function CrmDashboard() {
+export default async function CrmDashboard({ searchParams }: { searchParams: Promise<{ period?: string }> }) {
   const user = await requireArea("dashboard");
+  const { period } = await searchParams;
+  // every role has its own dashboard (sales spec section 8)
+  if (user.role === "bde") return <BdeDashboard user={user} period={period} />;
+  if (user.role === "bdm") return <BdmDashboard user={user} period={period} />;
+  if (user.role === "sales_head") return <SalesHeadDashboard user={user} period={period} />;
+  if (user.role === "accountant") return <AccountantDashboard user={user} />;
   const [o, p] = await Promise.all([crmOverview(), paymentStats()]);
   const cur = p.currency;
   const projectTotal = o.byProject.reduce((a, b) => a + b.count, 0);
@@ -111,6 +123,9 @@ export default async function CrmDashboard() {
           </p>
         </Link>
       </section>
+
+      {/* the sales team: leads, BDE/BDM distribution, meetings, quotations, deals and team performance */}
+      <SalesSection period={period} />
 
       {/* leads */}
       <section className="crm-dash-row">

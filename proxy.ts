@@ -1,6 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { createHash } from "node:crypto";
 import { getPool } from "@/lib/db";
+import { apiNeeds, overridesFor } from "@/lib/crm/permissions";
+import { AREA_LABEL } from "@/lib/crm/roles";
 
 /*
  * View-only CRM accounts (the Viewer role): every request that would change
@@ -9,6 +11,10 @@ import { getPool } from "@/lib/db";
  * or tool sends them. A viewer may still sign in and out, keep
  * the session alive, mark their own notifications read, and change their own
  * profile and password.
+ *
+ * Every other role: a change the Super Admin switched off for the role on the
+ * Permissions page (adding, editing or deleting on a tab, or the whole tab) is
+ * refused here too.
  */
 
 const SESSION_COOKIE = "qs_crm"; // same as lib/crm/auth
@@ -41,6 +47,19 @@ export async function proxy(request: NextRequest) {
         { ok: false, viewOnly: true, error: isExport || isDownload ? "Your account is view-only: downloads and exports aren't available." : "Your account is view-only: you can look at everything but can't make changes." },
         { status: 403 }
       );
+    }
+    // what the Super Admin switched off for this role (Permissions page)
+    const need = role && role !== "super_admin" && !isExport && !isDownload ? apiNeeds(path, request.method) : null;
+    if (need) {
+      const perm = await overridesFor(role);
+      const set = perm[need.area];
+      if (set?.view === false || set?.[need.action] === false) {
+        const verb = need.action === "add" ? "add" : need.action === "delete" ? "delete" : "change";
+        return NextResponse.json(
+          { ok: false, error: `Your role can't ${verb} anything in ${AREA_LABEL[need.area]}. The Super Admin can change this on the Permissions page.` },
+          { status: 403 }
+        );
+      }
     }
   } catch (err) {
     // can't tell who this is: refuse rather than let a change through
