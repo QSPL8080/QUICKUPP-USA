@@ -28,6 +28,7 @@ const I = {
   reports: "M3 3v18h18M7 15l4-4 3 3 5-6",
   audit: "M9 11l3 3L22 4M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
   perms: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10zM9 12l2 2 4-4",
+  accounting: "M4 2h16v20l-3-2-3 2-2-2-2 2-3-2-3 2zM8 7h8M8 11h8M8 15h5",
 };
 
 const Icon = ({ d }: { d: string }) => (
@@ -150,6 +151,13 @@ export default function CrmSidebar({ user, newCounts }: { user: NavUser; newCoun
                 </Link>
               </div>
             </>
+          )}
+
+          {can("accounting") && (
+            <Link href="/crm/accounting" className={`crm-nav-link${on("/crm/accounting") ? " is-on" : ""}`}>
+              <Icon d={I.accounting} />
+              <span>Accounting</span>
+            </Link>
           )}
 
           {can("clients") && (

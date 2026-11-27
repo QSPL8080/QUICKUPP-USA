@@ -20,7 +20,8 @@ const ROLE_HELP: Record<AssignableRole, string> = {
     "Runs the sales team: sees every lead and meeting, assigns leads to BDEs or BDMs and meetings to BDMs, marks BDMs available or away, works on quotations, makes and shares payment links, and sees the sales reports. Can't delete anything or open Team & Users.",
   bdm: "Sees only the enquiries assigned to them and the meetings they schedule or are assigned to; schedules meetings and adds meeting notes. Gets an email and a CRM alert for every lead or meeting assigned to them.",
   bde: "Sees only the enquiries assigned to them and the meetings they schedule; schedules meetings for their leads. Gets an email and a CRM alert for every lead assigned to them.",
-  accountant: "Works in Payments (payment links, payments, receipts) and Clients, including uploading quotations and NDAs; looks at enquiries without changing them.",
+  accountant:
+    "Works in Payments (payment links, payments, receipts), Accounting (invoices with GST, refunds, GST register, financial report) and Clients, including uploading quotations and NDAs; looks at enquiries without changing them.",
   viewer: "Can open every tab, but only to look: can't add, edit, delete, send or export anything. Can change their own profile and password.",
   seo: "Can view and edit the website's blogs and job openings, and their own profile and password.",
   hr: "Can view and edit job openings and job applications, and their own profile and password.",

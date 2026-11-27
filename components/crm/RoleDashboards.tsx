@@ -3,6 +3,7 @@ import type { CrmUser } from "@/lib/crm/auth";
 import { viewerTimeZone } from "@/lib/crm/crmTime";
 import { PERIODS, accountSummary, bdeReport, bdmReport, periodRange, salesOverview, type Range } from "@/lib/crm/performance";
 import { followUpCounts } from "@/lib/crm/data";
+import { accountingTotals } from "@/lib/crm/accounting";
 import { BarList, BdeTable, BdmTable, Kpi } from "@/components/crm/PerfTables";
 import { PageHead } from "@/components/crm/ListTools";
 
@@ -157,7 +158,7 @@ export async function SalesHeadDashboard({ user, period }: { user: CrmUser; peri
 /** Accountant: payments and collections */
 export async function AccountantDashboard({ user }: { user: CrmUser }) {
   const tz = await viewerTimeZone();
-  const a = await accountSummary(tz);
+  const [a, acc] = await Promise.all([accountSummary(tz), accountingTotals()]);
   return (
     <>
       <PageHead title={`Welcome back, ${user.name.split(" ")[0]}`} sub="Payments, collections and refunds. Open Payments for every record and Clients for their documents." />
@@ -168,7 +169,9 @@ export async function AccountantDashboard({ user }: { user: CrmUser }) {
         <Kpi label="Pending payments" value={a.pendingCount} note={usd(a.pendingAmount)} href="/crm/payments?status=pending" />
         <Kpi label="Partial payments" value={a.partialCount} note={`${usd(a.partialDue)} still due`} href="/crm/payments?status=partially_paid" />
         <Kpi label="Failed payments" value={a.failedCount} href="/crm/payments?status=failed" />
-        <Kpi label="Refunds" value={a.refundedCount} note={usd(a.refundedAmount)} href="/crm/payments?status=refunded" />
+        <Kpi label="Refunds recorded" value={usd(acc.refunded)} note={acc.refundsPending ? `${acc.refundsPending} pending` : "processed"} href="/crm/accounting?tab=refunds" />
+        <Kpi label="Invoices" value={acc.invoices} note="generated" href="/crm/accounting?tab=invoices" />
+        <Kpi label="GST this month" value={usd(acc.gstMonth)} href="/crm/accounting?tab=gst" />
       </section>
       <p className="crm-muted" style={{ fontSize: 13 }}>
         <Link href="/crm/payments/dashboard" className="crm-link">

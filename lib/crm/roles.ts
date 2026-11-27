@@ -19,7 +19,8 @@ export type CrmRole = "super_admin" | "admin" | "sales_head" | "seo" | "viewer" 
  * - BDM and BDE: their own Dashboard, All Enquiries (only the leads assigned to
  *   them), Calendly Meetings (only the meetings they scheduled, or that are
  *   assigned to them) and Follow-ups; a BDM also Quotations.
- * - Accountant: their Dashboard, Payments (payment links included), Clients,
+ * - Accountant: their Dashboard, Payments (payment links included), Accounting
+ *   (invoices with GST, refunds, GST register, financial report), Clients,
  *   and All Enquiries to look at (no editing, assigning or deleting leads).
  * - SEO: only the website's Blogs and Job Openings. HR: only Job Openings and
  *   Job Applications, with full editing there.
@@ -34,6 +35,7 @@ export type CrmArea =
   | "quotations"
   | "followups"
   | "payments"
+  | "accounting"
   | "clients"
   | "reports"
   | "applications"
@@ -54,7 +56,7 @@ const BDE_AREAS: readonly CrmArea[] = ["dashboard", "leads", "meetings", "follow
 /** Sales Head: the whole sales side, no Team & Users, no Bin, no Careers or Blogs */
 const SALES_HEAD_AREAS: readonly CrmArea[] = ["dashboard", "leads", "meetings", "quotations", "followups", "payments", "clients", "reports", "profile"];
 /** Accountant: their dashboard, payments and clients, and the leads to look at */
-const ACCOUNTANT_AREAS: readonly CrmArea[] = ["dashboard", "leads", "payments", "clients", "profile"];
+const ACCOUNTANT_AREAS: readonly CrmArea[] = ["dashboard", "leads", "payments", "accounting", "clients", "profile"];
 /** Only the Super Admin: the Bin, the Audit Log and the Permissions page */
 const SUPER_ADMIN_ONLY: readonly CrmArea[] = ["trash", "audit", "permissions"];
 
@@ -70,7 +72,7 @@ export type PermOverrides = Partial<Record<CrmArea, Partial<Record<PermAction, b
 type WithPerm = { role: string; perm?: PermOverrides | null } | null | undefined;
 
 /** The tabs whose access the Super Admin may change (the Bin, Audit Log, Permissions and Profile are fixed) */
-export const CONFIGURABLE_AREAS: readonly CrmArea[] = ["dashboard", "leads", "meetings", "quotations", "followups", "payments", "clients", "reports", "blogs", "jobs", "applications", "users"];
+export const CONFIGURABLE_AREAS: readonly CrmArea[] = ["dashboard", "leads", "meetings", "quotations", "followups", "payments", "accounting", "clients", "reports", "blogs", "jobs", "applications", "users"];
 export const AREA_LABEL: Record<CrmArea, string> = {
   dashboard: "Dashboard",
   leads: "Enquiries (Leads)",
@@ -78,6 +80,7 @@ export const AREA_LABEL: Record<CrmArea, string> = {
   quotations: "Quotations",
   followups: "Follow-ups",
   payments: "Payments & payment links",
+  accounting: "Accounting (invoices, GST, refunds)",
   clients: "Clients",
   reports: "Reports",
   applications: "Job Applications",
@@ -97,7 +100,7 @@ const DEFAULT_ACTIONS: Record<string, Partial<Record<CrmArea, { add: boolean; ed
   sales_head: { leads: A(true, true, false), meetings: A(true, true, false), quotations: A(true, true, false), followups: A(false, true, false), payments: A(true, true, false), clients: A(false, true, false) },
   bdm: { leads: A(false, true, false), meetings: A(true, true, false), quotations: A(true, true, false), followups: A(false, true, false) },
   bde: { leads: A(false, true, false), meetings: A(true, true, false), followups: A(false, true, false) },
-  accountant: { payments: A(true, true, true), clients: A(false, true, false) },
+  accountant: { payments: A(true, true, true), accounting: A(true, true, false), clients: A(false, true, false) },
   seo: { blogs: A(true, true, true), jobs: A(true, true, true) },
   hr: { jobs: A(true, true, true), applications: A(false, true, true) },
   viewer: {},
@@ -109,6 +112,7 @@ const ADMIN_AREA_ACTIONS: Partial<Record<CrmArea, { add: boolean; edit: boolean;
   reports: A(false, false, false),
   followups: A(false, true, false),
   clients: A(false, true, false),
+  accounting: A(true, true, false),
   trash: A(false, false, false),
   audit: A(false, false, false),
   permissions: A(false, false, false),
@@ -279,7 +283,7 @@ export const ROLE_ACCESS: Record<CrmRole, string> = {
   sales_head: "The sales team: assigns leads and meetings, BDM availability, quotations, payment links, sales reports; no deleting",
   bdm: "Own assigned enquiries, meetings, quotations and follow-ups; takes the meetings assigned to them",
   bde: "Pre-sales: own assigned enquiries, the meetings they schedule, follow-ups",
-  accountant: "Payments, payment links and Clients; looks at enquiries",
+  accountant: "Payments, payment links, Accounting (invoices, GST, refunds) and Clients; looks at enquiries",
   viewer: "Sees every tab; can't change anything",
   seo: "Blogs and job openings only",
   hr: "Job openings and job applications only",

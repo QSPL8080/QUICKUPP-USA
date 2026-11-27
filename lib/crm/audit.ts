@@ -24,6 +24,7 @@ export type AuditAction =
   | "quotation"
   | "permission_change"
   | "bdm_availability"
+  | "accounting"
   | "view";
 
 type Actor = { id?: number | null; name?: string | null; role?: string | null } | null | undefined;

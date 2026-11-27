@@ -28,7 +28,8 @@ export async function proxy(request: NextRequest) {
   if (path.startsWith("/uploads/attachments/")) return new NextResponse("Not found", { status: 404 });
   const isExport = /\/export\/?$/.test(path);
   const isDownload = (path === "/api/crm/enquiries/attachments" && request.nextUrl.searchParams.has("fileId")) || /^\/api\/crm\/applications\/\d+\/resume\/?$/.test(path) || path === "/api/payments/receipt" ||
-    (/^\/api\/crm\/meetings\/\d+\/notes\/?$/.test(path) && request.nextUrl.searchParams.has("file"));
+    (/^\/api\/crm\/meetings\/\d+\/notes\/?$/.test(path) && request.nextUrl.searchParams.has("file")) ||
+    /^\/api\/crm\/accounting\/invoices\/\d+\/pdf\/?$/.test(path);
   if (READS.has(request.method) && !isExport && !isDownload) return NextResponse.next();
   if (ALLOWED_FOR_VIEWERS.some((p) => path === p || path.startsWith(`${p}/`))) return NextResponse.next();
 

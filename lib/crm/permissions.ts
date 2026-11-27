@@ -136,6 +136,7 @@ const API_AREAS: [RegExp, CrmArea][] = [
   [/^\/api\/crm\/quotations/, "quotations"],
   [/^\/api\/crm\/payment-links/, "payments"],
   [/^\/api\/crm\/payments/, "payments"],
+  [/^\/api\/crm\/accounting/, "accounting"],
   [/^\/api\/crm\/blogs/, "blogs"],
   [/^\/api\/crm\/jobs/, "jobs"],
   [/^\/api\/crm\/applications/, "applications"],
@@ -152,6 +153,7 @@ export function apiNeeds(path: string, method: string): { area: CrmArea; action:
   if (m === "POST") {
     // POST to the list itself makes a new record (and so does scheduling a meeting); to a sub-path (send, notes, assign…) it changes one
     if (/^\/api\/crm\/meetings\/(create|scheduling-link)\/?$/.test(path)) return { area: hit[1], action: "add" };
+    if (/^\/api\/crm\/accounting\/(invoices|refunds)\/?$/.test(path)) return { area: hit[1], action: "add" };
     const root = path.replace(/\/+$/, "").split("/").length <= 4;
     return { area: hit[1], action: root ? "add" : "edit" };
   }

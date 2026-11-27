@@ -1961,3 +1961,33 @@ a.crm-pdash-chip:hover {
 .crm-switch input:checked + .crm-switch-track::after { transform: translateX(16px); }
 .crm-switch input:focus-visible + .crm-switch-track { outline: 2px solid #4f46e5; outline-offset: 2px; }
 .crm-switch input:disabled + .crm-switch-track { opacity: 0.45; cursor: not-allowed; }
+
+/* ===================================================================== accounting */
+.crm-paypick { display: grid; gap: 6px; }
+.crm-paypick-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid #e2e8f0; border-radius: 10px; }
+.crm-paypick-list li { border-bottom: 1px solid #f1f5f9; padding: 0; font-size: 13px; }
+.crm-paypick-list li.crm-muted { padding: 10px 12px; }
+.crm-paypick-list li:last-child { border-bottom: 0; }
+.crm-paypick-list button { width: 100%; text-align: left; background: none; border: 0; padding: 9px 12px; cursor: pointer; display: grid; gap: 2px; font: inherit; color: #0f172a; }
+.crm-paypick-list button:hover { background: #f8fafc; }
+.crm-paypick-chosen { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid #c7d2fe; background: #eef2ff; border-radius: 10px; font-size: 13.5px; }
+.crm-inv-lines { display: grid; gap: 8px; margin: 14px 0; }
+.crm-inv-line { display: grid; grid-template-columns: 1fr 80px 130px 120px 34px; gap: 8px; align-items: center; }
+.crm-inv-line-head { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #64748b; }
+.crm-inv-amt { text-align: right; font-weight: 600; }
+.crm-inv-totals { display: grid; grid-template-columns: 1fr auto; gap: 6px 16px; max-width: 360px; margin: 6px 0 12px auto; font-size: 13.5px; }
+.crm-inv-totals strong { text-align: right; }
+.crm-inv-total-l, .crm-inv-total-v { font-size: 15px; font-weight: 800; border-top: 1px solid #e2e8f0; padding-top: 6px; }
+@media (max-width: 720px) { .crm-inv-line { grid-template-columns: 1fr 60px 90px; } .crm-inv-line .crm-inv-amt, .crm-inv-line .crm-icon-act { display: none; } .crm-inv-line-head span:nth-child(n+4) { display: none; } }
+.crm-inv-paid, .crm-ref-processed { background: #ecfdf5; color: #047857; }
+.crm-inv-partially_paid, .crm-ref-pending { background: #fffbeb; color: #b45309; }
+.crm-inv-unpaid { background: #fef2f2; color: #b91c1c; }
+.crm-inv-cancelled, .crm-ref-cancelled { background: #f1f5f9; color: #64748b; }
+.crm-table tr.is-off td { color: #94a3b8; }
+.crm-act.crm-act-danger { color: #b91c1c; }
+.crm-root .crm-acc-table td.crm-nowrap, .crm-root .crm-acc-table td.crm-nowrap .crm-strong { white-space: nowrap; word-break: normal; overflow-wrap: normal; }
+.crm-root .crm-paypick-list button { display: grid; justify-items: start; text-align: left; gap: 2px; width: 100%; }
+.crm-root .crm-paypick-list button .crm-cell-sub { display: block; }
+.crm-paypick-row { display: block; width: 100%; text-align: left; padding: 9px 12px; cursor: pointer; color: #0f172a; }
+.crm-paypick-row:hover, .crm-paypick-row:focus-visible { background: #f8fafc; outline: none; }
+.crm-paypick-row .crm-cell-sub { display: block; }
