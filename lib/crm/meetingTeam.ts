@@ -1,6 +1,7 @@
 import "server-only";
 import { getPool } from "@/lib/db";
 import { EMAIL_LOGO_SRC, escapeHtml, sendMail } from "@/lib/mailer";
+import { MEETING_NOTIFY_TO } from "@/lib/crm/meetingNotify";
 import { isSalesManager, isSalesRole, roleName, type CrmUser } from "@/lib/crm/auth";
 import { setLeadBdm } from "@/lib/crm/leadAccess";
 import { autoStepLead } from "@/lib/crm/leadStatus";
@@ -126,7 +127,9 @@ export async function announceScheduled(id: number, user: U, opts: { emailClient
         admins.map((a) => a.id),
         { kind: "meeting_booked", title: `${who} scheduled a meeting`, sub: `With ${client} · ${when(m.start_time, "America/New_York")}`, href: meetingHref(id) }
       );
-      await emailTeam(admins, {
+      // the inboxes that already got the full booking email (lib/crm/meetingNotify) are not emailed twice
+      const booked = new Set(MEETING_NOTIFY_TO.map((e) => e.toLowerCase()));
+      await emailTeam(admins.filter((a) => !booked.has(a.email.trim().toLowerCase())), {
         subject: `${who} scheduled a meeting with ${client}`,
         tag: "MEETING SCHEDULED",
         color: "#16a34a",
@@ -291,7 +294,7 @@ export async function assignMeetingBdm(id: number, bdmId: number | null, by: U):
   }
   // the lead the meeting is for: this BDM now handles it (contribution kept: the BDE stays its assignee)
   if (bdm && m.lead_source && m.lead_id && isEnquirySource(m.lead_source)) {
-    await setLeadBdm(m.lead_source, Number(m.lead_id), bdm.id, by, "the meeting was assigned to them").catch((err) => console.error("[meetings] lead BDM not set:", err));
+    await setLeadBdm(m.lead_source, Number(m.lead_id), bdm.id, by, "the meeting was assigned to them", false).catch((err) => console.error("[meetings] lead BDM not set:", err));
   }
   await logActivity({
     entity: "lead",

@@ -170,6 +170,8 @@ export default function UsersView({ users, meId, meRole }: { users: TeamUser[]; 
         title="Team & Users"
         sub="Add team members (Admin, Sales Head, BDM, BDE, Accountant, Viewer, SEO, HR), change names, usernames, emails, roles or passwords, and activate, deactivate or delete accounts. Changes to an account are emailed to info@quickuppsoftech.us."
       >
+        {/* a file download from the API, not a page: a plain link on purpose */}
+        {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
         {!readOnly && <a href="/api/crm/users/export" className="crm-act crm-act-ghost">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3" />

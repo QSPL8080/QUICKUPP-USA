@@ -45,7 +45,11 @@ export async function canOpenLead(user: Pick<CrmUser, "id" | "role">, source: En
  * given to a BDM): saved, in the lead's history, in the audit log, and the new
  * BDM is told (CRM notification and email). Nothing happens when it is the same BDM.
  */
-export async function setLeadBdm(source: EnquirySource, id: number, bdmId: number | null, by: Pick<CrmUser, "id" | "name" | "role">, why = "") {
+/**
+ * Sets the BDM who handles a lead. The new BDM gets a CRM notification and an
+ * email, unless `notify` is false (a meeting assignment already told them).
+ */
+export async function setLeadBdm(source: EnquirySource, id: number, bdmId: number | null, by: Pick<CrmUser, "id" | "name" | "role">, why = "", notify = true) {
   const previous = await leadBdmId(source, id);
   if ((previous ?? null) === (bdmId ?? null)) return false;
   const table = SOURCES[source].table;
@@ -68,7 +72,7 @@ export async function setLeadBdm(source: EnquirySource, id: number, bdmId: numbe
     before: { assignedBdmId: previous },
     after: { assignedBdmId: bdmId },
   });
-  if (next[0] && next[0].id !== by.id) {
+  if (notify && next[0] && next[0].id !== by.id) {
     const [row] = await getPool()
       .query(`SELECT full_name, email, phone, company_name FROM \`${table}\` WHERE id = ?`, [id])
       .catch(() => [[]] as unknown as [Record<string, unknown>[]]);

@@ -105,6 +105,8 @@ const ALERT_LABEL: Record<string, string> = {
   payment_link_created: "PAYMENT LINK CREATED",
   meeting_reminder: "MEETING REMINDER",
   follow_up_overdue: "FOLLOW-UP OVERDUE",
+  follow_up_today: "FOLLOW-UPS TODAY",
+  meeting_needs_bdm: "ASSIGN A BDM",
   quotation_approved: "QUOTATION APPROVED",
   quotation_status: "QUOTATION UPDATE",
 };

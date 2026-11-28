@@ -8,7 +8,7 @@ import { createCrmMeeting } from "@/lib/crm/calendly";
 export const dynamic = "force-dynamic";
 
 /*
- * POST { name, email, phone, eventName, startTime, endTime, locationType, locationText, joinUrl, notes, leadId }
+ * POST { name, email, phone, eventName, startTime, endTime, timezone, locationType, locationText, joinUrl, notes, leadSource, leadId }
  * Creates/arranges a meeting directly from the CRM.
  */
 export async function POST(request: Request) {
@@ -22,7 +22,16 @@ export async function POST(request: Request) {
     return Response.json({ ok: false, error: "Name, email, start time, and end time are required." }, { status: 400 });
   }
 
-  // "From lead": a BDM/BDE only for their own leads
+  const start = new Date(String(body.startTime)).getTime();
+  const end = new Date(String(body.endTime)).getTime();
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start) {
+    return Response.json({ ok: false, error: "Pick a valid start and end time (the end after the start)." }, { status: 400 });
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(body.email).trim())) {
+    return Response.json({ ok: false, error: "Enter a valid email for the client." }, { status: 400 });
+  }
+
+    // "From lead": a BDM/BDE only for their own leads
   const leadSource = isEnquirySource(body.leadSource) ? body.leadSource : undefined;
   const leadId = leadSource && Number.isInteger(Number(body.leadId)) && Number(body.leadId) > 0 ? Number(body.leadId) : undefined;
   if (leadSource && leadId && !(await canOpenLead(user, leadSource, leadId))) {
@@ -46,6 +55,7 @@ export async function POST(request: Request) {
         hostEmail: body.hostEmail ? String(body.hostEmail) : undefined,
         leadId,
         leadSource,
+        timezone: body.timezone ? String(body.timezone) : undefined,
       },
       user,
     });

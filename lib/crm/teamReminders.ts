@@ -4,6 +4,7 @@ import { getPool } from "@/lib/db";
 import { addAlerts, adminMembers, emailTeam, membersById, type TeamMember } from "@/lib/crm/alerts";
 import { ENQUIRY_STATUS_LABEL, SOURCE_LABEL, enquiryCode, isEnquirySource, type EnquirySource, type EnquiryStatus } from "@/lib/crm/leadOptions";
 import { SOURCES } from "@/lib/crm/data";
+import { MEETING_NOTIFY_TO } from "@/lib/crm/meetingNotify";
 
 /*
  * Timed team emails, checked every 5 minutes while the server runs:
@@ -13,6 +14,11 @@ import { SOURCES } from "@/lib/crm/data";
  *    (set on the lead, or copied from the meeting notes), its BDE/assignee and
  *    its BDM; for a meeting not tied to a lead, the note's writer and the BDM
  *    taking the meeting (nobody: the Sales Head, the Admins and the Super Admin)
+ *  - Follow-ups today: from 9 AM India time, each BDE/BDM gets one email listing
+ *    their leads whose next follow-up date is today
+ *  - Meeting needs a BDM: a meeting the client booked themselves (website or
+ *    Calendly) that still has no BDM 5 minutes later → the Sales Head and the
+ *    Admins (info@ and the meetings inbox already got the booking email)
  * Each email and CRM notification goes out once: crm_sent_reminders keeps a key
  * for each one sent (a rescheduled meeting or a new follow-up date gets a new key,
  * so it is reminded again). Set TEAM_REMINDERS=off to switch these off.
@@ -224,6 +230,99 @@ async function leadFollowUpReminders() {
   }
 }
 
+/* ---------------------------------------------------------------- today's follow-ups */
+
+/** Hour of the day in India (0-23) */
+const istHour = () => Number(new Date().toLocaleString("en-US", { timeZone: "Asia/Kolkata", hour: "numeric", hourCycle: "h23" }));
+
+/* each BDE/BDM: one email listing their leads to follow up today (sent once a day, from 9 AM IST) */
+async function followUpsToday() {
+  if (istHour() < 9) return;
+  const today = todayIst();
+  const byPerson = new Map<number, { code: string; line: string }[]>();
+  for (const source of Object.keys(SOURCES) as EnquirySource[]) {
+    const [rows] = await getPool()
+      .query<RowDataPacket[]>(
+        `SELECT id, full_name, phone, company_name, status, assigned_user_id, assigned_bdm_id
+           FROM \`${SOURCES[source].table}\`
+          WHERE next_follow_up = ? AND status NOT IN ('won', 'lost', 'not_interested')`,
+        [today]
+      )
+      .catch(() => [[] as RowDataPacket[]]);
+    for (const l of rows) {
+      const code = enquiryCode(source, Number(l.id));
+      const status = ENQUIRY_STATUS_LABEL[l.status as EnquiryStatus] || String(l.status || "");
+      const line = [String(l.full_name || "—"), String(l.company_name || ""), String(l.phone || ""), status].filter(Boolean).join(" · ");
+      for (const who of new Set([Number(l.assigned_user_id || 0), Number(l.assigned_bdm_id || 0)].filter(Boolean))) {
+        byPerson.set(who, [...(byPerson.get(who) || []), { code, line }]);
+      }
+    }
+  }
+  if (!byPerson.size) return;
+  const people = await membersById([...byPerson.keys()]);
+  for (const p of people) {
+    if (!(await claim(`followups-today:${p.id}:${today}`, "follow_up_today"))) continue;
+    const list = byPerson.get(p.id) || [];
+    const n = list.length;
+    await addAlerts([p.id], { kind: "follow_up_today", title: `${n} follow-up${n === 1 ? "" : "s"} today`, sub: list.slice(0, 3).map((x) => x.code).join(", ") + (n > 3 ? ` and ${n - 3} more` : ""), href: "/crm/follow-ups?tab=today" });
+    await emailTeam([p], {
+      subject: `Your follow-ups today: ${n} lead${n === 1 ? "" : "s"} | Quickupp CRM`,
+      tag: "FOLLOW-UPS TODAY",
+      color: "#4f46e5",
+      heading: `${n} lead${n === 1 ? " is" : "s are"} due for a follow-up today`,
+      intro: "Contact each of them today, add your remarks on the lead and set the next follow-up date.",
+      rows: list.slice(0, 40).map((x) => [x.code, x.line] as [string, string]),
+      cta: { label: "Open today's follow-ups", href: "/crm/follow-ups?tab=today" },
+    });
+  }
+}
+
+/* ---------------------------------------------------------------- meetings without a BDM */
+
+/* a meeting the client booked themselves, still without a BDM 5 minutes later: the Sales Head and the Admins */
+async function meetingsNeedingBdm() {
+  const [rows] = await getPool().query<RowDataPacket[]>(
+    `SELECT id, event_name, DATE_FORMAT(start_time, '%Y-%m-%dT%H:%i:%sZ') AS start_iso, invitee_name, invitee_email, invitee_phone, location_type, location_text
+       FROM crm_meetings
+      WHERE deleted_at IS NULL AND status <> 'canceled' AND outcome IS NULL AND assigned_bdm_id IS NULL AND created_by IS NULL
+        AND start_time > UTC_TIMESTAMP()
+        AND booked_at IS NOT NULL AND booked_at <= UTC_TIMESTAMP() - INTERVAL 5 MINUTE AND booked_at >= UTC_TIMESTAMP() - INTERVAL 2 DAY
+        AND invitee_email <> ?
+      ORDER BY start_time`,
+    [PLACEHOLDER_EMAIL]
+  );
+  if (!rows.length) return;
+  const team = await adminMembers();
+  const booked = new Set(MEETING_NOTIFY_TO.map((e) => e.toLowerCase()));
+  for (const m of rows) {
+    const id = Number(m.id);
+    if (!(await claim(`meeting-nobdm:${id}`, "meeting_needs_bdm"))) continue;
+    const client = String(m.invitee_name || clientEmail(m.invitee_email) || "a client");
+    const start = String(m.start_iso);
+    await addAlerts(
+      team.map((t) => t.id),
+      { kind: "meeting_needs_bdm", title: `Assign a BDM: meeting with ${client}`, sub: `${String(m.event_name || "Strategy Call")} · ${istTime(start)}`, href: meetingHref(id) }
+    );
+    await emailTeam(team.filter((t) => !booked.has(t.email.trim().toLowerCase())), {
+      subject: `Assign a BDM: meeting with ${client} | Quickupp CRM`,
+      tag: "ASSIGN A BDM",
+      color: "#f59e0b",
+      heading: `${client} booked a meeting: it has no BDM yet`,
+      intro: "The client booked this meeting themselves. Open it in the CRM and assign the BDM who will take it.",
+      rows: [
+        ["Client", String(m.invitee_name || "")],
+        ["Email", clientEmail(m.invitee_email)],
+        ["Phone", String(m.invitee_phone || "")],
+        ["Meeting", String(m.event_name || "Strategy Call")],
+        ["Time (India)", istTime(start)],
+        ["Time (US Eastern)", fmt(start, "America/New_York")],
+        ["Location", locationOf(m.location_type, m.location_text)],
+      ],
+      cta: { label: "Assign a BDM", href: meetingHref(id) },
+    });
+  }
+}
+
 /* ---------------------------------------------------------------- the 5-minute run */
 
 declare global {
@@ -239,6 +338,8 @@ export async function runTeamRemindersOnce() {
     await meetingReminders().catch((err) => console.error("[team reminders] meeting reminders failed:", err));
     await followUpReminders().catch((err) => console.error("[team reminders] follow-up reminders failed:", err));
     await leadFollowUpReminders().catch((err) => console.error("[team reminders] lead follow-up reminders failed:", err));
+    await followUpsToday().catch((err) => console.error("[team reminders] today's follow-ups failed:", err));
+    await meetingsNeedingBdm().catch((err) => console.error("[team reminders] meetings without a BDM failed:", err));
   } finally {
     globalThis.__qsTeamReminderBusy = false;
   }

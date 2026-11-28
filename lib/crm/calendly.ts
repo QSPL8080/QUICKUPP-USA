@@ -962,6 +962,18 @@ export async function updateMeetingDetails({
 /**
  * Creates a meeting directly from the CRM (offline consultation, phone meeting, or manual booking).
  */
+/** An IANA time zone name the server knows, or "" */
+function validZone(tz: unknown) {
+  const z = typeof tz === "string" ? tz.trim() : "";
+  if (!z || z.length > 64) return "";
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: z });
+    return z;
+  } catch {
+    return "";
+  }
+}
+
 export async function createCrmMeeting({
   data,
   user,
@@ -982,6 +994,8 @@ export async function createCrmMeeting({
     leadId?: number;
     leadSource?: string;
     source?: string;
+    /** the client's time zone (IANA name); US Eastern when not given */
+    timezone?: string;
   };
   user: Pick<CrmUser, "id" | "name" | "role">;
 }) {
@@ -1006,7 +1020,8 @@ export async function createCrmMeeting({
     status: "scheduled",
     start_time: sqlTime(data.startTime),
     end_time: sqlTime(data.endTime),
-    invitee_timezone: Intl.DateTimeFormat().resolvedOptions().timeZone || "America/New_York",
+    // the client's time zone, never the server's (which says nothing about the client)
+    invitee_timezone: validZone(data.timezone) || "America/New_York",
     invitee_name: data.name.trim().slice(0, 190),
     invitee_email: data.email.trim().slice(0, 190),
     invitee_phone: data.phone?.trim().slice(0, 60) || null,
@@ -1035,13 +1050,18 @@ export async function createCrmMeeting({
   await mapInvitee(inviteeUri, insertId, eventUri, nowIso);
   notifyMeeting(insertId, "booked", { key: `booked:${inviteeUri}`, by: `${user.name} (CRM)` });
 
-  await logActivity({
-    entity: "lead",
-    id: data.leadId || insertId,
-    action: "meeting_scheduled",
-    text: `Meeting "${row.event_name}" scheduled with ${data.name} (${data.email}) for ${new Date(data.startTime).toLocaleString()}`,
-    actor: { type: "user", user },
-  });
+  // the lead's own history (only when the meeting is for a lead)
+  if (row.lead_id && row.lead_source && isEnquirySource(row.lead_source)) {
+    const at = new Date(data.startTime).toLocaleString("en-US", { timeZone: "America/New_York", dateStyle: "medium", timeStyle: "short" });
+    await logActivity({
+      entity: "lead",
+      source: row.lead_source,
+      id: row.lead_id,
+      action: "meeting_scheduled",
+      text: `Meeting "${row.event_name}" scheduled with ${data.name} (${data.email}) for ${at} ET`,
+      actor: { type: "user", user },
+    });
+  }
 
   return { ok: true, id: insertId };
 }
@@ -1148,7 +1168,7 @@ export async function syncSingleEvent(eventUri: string, inviteeUri: string, meet
 
   // Fallback: If token is not set yet or API was temporarily unreachable,
   // we ensure the meeting is recorded in the database
-  let id = meetingId || (await meetingFor(inviteeUri));
+  const id = meetingId || (await meetingFor(inviteeUri));
   if (!id) {
     const nowIso = new Date().toISOString();
     const [res] = await getPool().query(

@@ -1,4 +1,4 @@
-import { addAlerts } from "@/lib/crm/alerts";
+import { addAlerts, emailTeam, membersById } from "@/lib/crm/alerts";
 import "server-only";
 import { getPool } from "@/lib/db";
 import { CALENDLY_MEETING_EMAIL, EMAIL_LOGO_SRC, LEADS_NOTIFICATION_EMAIL, escapeHtml, sendMail } from "@/lib/mailer";
@@ -105,6 +105,33 @@ async function send(meetingId: number, kind: MeetingNoticeKind, opts: Opts) {
       sub: kind === "canceled" ? `${m.event_name || "Meeting"}${m.cancel_reason ? ` · ${m.cancel_reason}` : ""}` : `New time: ${at}`,
       href: `/crm/meetings?open=${meetingId}`,
     });
+    // and an email, so the BDM never joins at the old time (the inboxes above already have the full email)
+    const booked = new Set(MEETING_NOTIFY_TO.map((e) => e.toLowerCase()));
+    const people = (await membersById(who)).filter((p) => !booked.has(p.email.trim().toLowerCase()));
+    if (people.length) {
+      const client = m.invitee_name || m.invitee_email || "the client";
+      const canceled = kind === "canceled";
+      await emailTeam(people, {
+        subject: canceled ? `Meeting cancelled: ${client} | Quickupp CRM` : `Meeting rescheduled: ${client}, now ${at} | Quickupp CRM`,
+        tag: canceled ? "MEETING CANCELLED" : "MEETING RESCHEDULED",
+        color: canceled ? "#dc2626" : "#f59e0b",
+        heading: canceled ? `The meeting with ${client} was cancelled` : `The meeting with ${client} has a new time`,
+        intro: canceled
+          ? `${m.canceled_by ? `Cancelled by ${m.canceled_by}. ` : ""}You are on this meeting in the CRM.`
+          : "You are on this meeting in the CRM. Please join at the new time.",
+        rows: [
+          ["Client", m.invitee_name || ""],
+          ["Email", m.invitee_email || ""],
+          ["Phone", m.invitee_phone || ""],
+          ["Meeting", m.event_name || "Strategy Call"],
+          [canceled ? "Was at" : "New time", both(m.start_time)],
+          ["Old time", !canceled && m.previous_start_time ? both(m.previous_start_time) : ""],
+          ["Reason", canceled ? m.cancel_reason || opts.reason || "" : opts.reason || ""],
+          ["Changed by", opts.by || ""],
+        ],
+        cta: { label: "Open the meeting", href: `/crm/meetings?open=${meetingId}` },
+      });
+    }
   }
 }
 
@@ -116,6 +143,9 @@ function when(isoTime: string | null, tz: string) {
   if (isNaN(d.getTime())) return "—";
   return d.toLocaleString("en-US", { timeZone: tz, weekday: "short", month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
 }
+
+/** India time and US Eastern time on two lines */
+const both = (isoTime: string | null) => `${when(isoTime, "Asia/Kolkata").replace(/GMT\+5:30/, "IST")}\n${when(isoTime, "America/New_York")}`;
 
 function times(isoTime: string | null, clientTz: string | null) {
   const out = [`${when(isoTime, "Asia/Kolkata")}`.replace(/GMT\+5:30/, "IST"), when(isoTime, "America/New_York")];

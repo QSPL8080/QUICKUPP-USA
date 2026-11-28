@@ -55,7 +55,7 @@ export default function ShareLinkButtons({ link, what = "Payment link", centered
       copied = true;
     } catch {}
     // opens the phone's / computer's texting app with the message filled in, where there is one
-    window.location.href = smsUrl(link.clientPhone, message);
+    window.location.assign(smsUrl(link.clientPhone, message));
     toast(
       copied
         ? `Text message copied${number ? ` for +${number}` : ""}. If no texting app opened, paste it into a text to the client.`

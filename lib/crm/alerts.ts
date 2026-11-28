@@ -25,6 +25,8 @@ export type AlertKind =
   | "payment_link_created"
   | "meeting_reminder"
   | "follow_up_overdue"
+  | "follow_up_today"
+  | "meeting_needs_bdm"
   | "quotation_approved"
   | "quotation_status";
 

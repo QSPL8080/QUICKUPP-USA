@@ -3,6 +3,7 @@ import { getPool } from "@/lib/db";
 import { SOURCES } from "@/lib/crm/data";
 import { ENQUIRY_STATUS_LABEL, SOURCE_LABEL, type EnquirySource, type EnquiryStatus } from "@/lib/crm/leadOptions";
 import { tagLeadFromAd } from "@/lib/crm/adTracking";
+import { emailNewWebsiteLead } from "@/lib/crm/leadNotify";
 import { diffActivities, listActivity, logMany, roleLabel, type ActivityInput, type ActivityItem, type Actor, type FieldDef } from "@/lib/crm/activity";
 
 /* Activity history for leads (all sources): snapshots, comparisons, and the details panel */
@@ -168,6 +169,9 @@ export async function logLeadReceived(source: EnquirySource, id: number, sourceP
       meta: { source, sourcePage: sourcePage || null },
     },
   ]);
+  // the Sales Head and the Admins: a lead is waiting to be assigned (in the background,
+  // so the visitor's form answer is never slowed down)
+  void emailNewWebsiteLead(source, id, formName, sourcePage);
 }
 
 /** Lead details panel: who created, assigned and last updated it */
